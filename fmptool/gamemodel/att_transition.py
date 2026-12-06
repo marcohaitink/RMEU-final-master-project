@@ -783,7 +783,6 @@ QUESTIONS_TRANSITION = {        # note key -> (section id = 2.x subsection id in
     'Q2': ('at-counter', 'Counter or Control'),
     'Q3': ('at-speed', 'Speed and Depth'),
     'Q4': ('at-chances', 'Chance Quality'),
-    'Q5': ('at-network', 'Passing Network'),
 }
 CHAPTER_ID = 'attacking-transition'      # = the part id: the chapter fills part 2 (gr.write_report)
 
@@ -808,8 +807,6 @@ TRANSITION_METHOD = """
   spots (league rate per zone: 10 depth bands x 5 lanes, summed over the team's regains). Only depth is adjusted:
   across teams, box reached follows regain height closely, metres gained in 5 s hardly at all.
 - **Shot creation**, **xG proxy**, **xGOT** and the **goal replay**: as in 1.3 Finishing, on transition shots.
-- **Passing network**: completed open-play passes inside the transition window, whole pitch, same rules as the
-  other networks.
 
 **Limits**
 - No tracking data: we do not know how many opponents were behind the ball at the regain, so 'counter-attack' here
@@ -825,7 +822,7 @@ TRANSITION_METHOD = """
 
 
 def transition_findings(ep, D, team):
-    """Auto-generated, number-backed statements per section (keys 'league', 'Q1'..'Q5')."""
+    """Auto-generated, number-backed statements per section (keys 'league', 'Q1'..'Q4')."""
     from fmptool.gamemodel import report as gr
     R, P = gr._rank, gr._pct
     x = ep[ep.team == team]; tt = team_table(ep, D); T = tt.loc[team]; name = gc.display_name(team); F = {}
@@ -894,15 +891,7 @@ def transition_findings(ep, D, team):
         'Transition shooters (xG per 90, ≥ 270 min): ' + ', '.join(
             f'{p} {r.xg_p90:.2f} ({int(r.shots)} shots, {int(r.goals)} goals)' for p, r in sh.iterrows()) + '.',
     ]
-    nw, _, _ = network_passes(D, team); inv = pass_involvement(D, team).head(3); rg = regainers(D, ep, team).head(3)
-    links = nw.groupby(['playerName', 'receiver']).size().nlargest(3)
-    F['Q5'] = [
-        f'{len(nw)} completed passes inside the transition window between the 11 most played positions '
-        f'({len(nw) / max(nw.match_id.nunique(), 1):.0f} per match).',
-        'Most frequent links: ' + ', '.join(f'{bu._surname(a)} → {bu._surname(b)} {n}' for (a, b), n in links.items())
-        + '.',
-        'Most involved per 90 (≥ 270 min): ' + ', '.join(f'{p} {r.total_p90:.1f}' for p, r in inv.iterrows()) + '.',
-    ]
+    rg = regainers(D, ep, team).head(3)
     F['Q1'].insert(1, f'Open-play regains per match: {T.regains_pm:.1f} ({R(tt.regains_pm, team)}; league '
                       f'{tt.regains_pm.mean():.1f}).')
     F['Q1'].insert(2, 'Most regains per 90 (outfield, ≥ 270 min): ' + ', '.join(
@@ -989,8 +978,8 @@ def transition_note_context(ep, D, team, xi_overrides=None):
 
 def transition_chapter(ep, D, team, notes=None, xi_overrides=None):
     """Attacking Transition chapter for report.write_report. Its id is the part id, so it fills part 2: the League
-    context goes on top, sections Q1..Q5 become the 2.x subsections (QUESTIONS_TRANSITION), the glossary closes it.
-    notes: {'assessment': free text, 'league'|'Q1'..'Q5': markdown with {placeholders} - see
+    context goes on top, sections Q1..Q4 become the 2.x subsections (QUESTIONS_TRANSITION), the glossary closes it.
+    notes: {'assessment': free text, 'league'|'Q1'..'Q4': markdown with {placeholders} - see
     transition_note_context}; a non-empty section note replaces that section's auto-generated findings."""
     from fmptool.gamemodel import report as gr
     if notes: notes = gr.fill_notes(notes, transition_note_context(ep, D, team, xi_overrides))
@@ -1024,10 +1013,7 @@ def transition_chapter(ep, D, team, notes=None, xi_overrides=None):
                   + gr._plotly(fig_creation(D, team), ctx)
                   + gr._table(with_rank(tt[q4], team), 'Transition shots vs the league', digits=2)
                   + gr._details('Players: transition shooting (≥ 270 min)', gr._table(shooters(D, team), digits=2)))
-    body['Q5'] = (gr._widget(transition_network_widget(D, team, xi_overrides=xi_overrides), ctx)
-                  + gr._player_podium(pass_involvement(D, team), name,
-                                      'Most involved in the transition passing: passes made and received per 90 '
-                                      'minutes (season total in brackets); players with at least 270 league minutes'))
+    # the transition passing network (transition_network_widget, pass_involvement) stays available for the notebook
     sec += [(sid, t, gr._summary(F[k], notes.get(k)) + body[k]) for k, (sid, t) in QUESTIONS_TRANSITION.items()]
     return dict(id=CHAPTER_ID, title='Attacking Transition', sections=sec, ctx=ctx, intro=TRANSITION_METHOD,
                 assessment=notes.get('assessment'))

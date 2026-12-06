@@ -992,7 +992,6 @@ REPORT_STRUCTURE = [
             ('at-counter', 'Counter or Control'),
             ('at-speed', 'Speed and Depth'),
             ('at-chances', 'Chance Quality'),
-            ('at-network', 'Passing Network'),
         ],
     ),
     ('defensive-organisation', 'Defensive Organisation', []),
