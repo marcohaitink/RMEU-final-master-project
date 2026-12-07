@@ -100,6 +100,13 @@ def snapshot(D, ep, team, ep_prog=None, ep_fin=None, ep_tr=None):
         snap['findings_transition'] = _findings(tr.transition_findings, ep_tr, D, team)
     except ImportError:
         pass
+    try:
+        from fmptool.gamemodel import def_organisation as do
+        snap['def_org'] = _ranked(do.team_table(D))
+        snap['def_org_profile'] = do.profile_table(D)
+        snap['findings_def_org'] = _findings(lambda _ep, D_, t_: do.def_org_findings(D_, t_), None, D, team)
+    except ImportError:
+        pass
     return snap
 
 
@@ -158,7 +165,8 @@ def change_report(prev, new, team, labels=None):
          f"Flag = rank move >= {RANK_MOVE}, change >= {SD_MOVE} league SD, or entering / leaving 1st / 20th.", '']
     for key, title in (('buildup', 'Build-up (league context)'), ('goal_kicks', 'Goal kicks'),
                        ('pass_network', 'Passing network (own third)'), ('progression', 'Progression'),
-                       ('finishing', 'Finishing'), ('transition', 'Attacking transition')):
+                       ('finishing', 'Finishing'), ('transition', 'Attacking transition'),
+                       ('def_org', 'Defensive organisation')):
         if key not in prev or key not in new:
             continue
         t = compare(prev, new, team, key)
@@ -170,7 +178,8 @@ def change_report(prev, new, team, labels=None):
         L.append('')
     for key, nmx, nmy in (('buildup_profile', 'patience', 'effectiveness'),
                           ('finishing_profile', 'width', 'threat'),
-                          ('transition_profile', 'directness', 'threat')):
+                          ('transition_profile', 'directness', 'threat'),
+                          ('def_org_profile', 'press', 'denial')):
         if key in prev and key in new:
             p = compare_profile(prev, new, team, key)
             qa = _quadrant(p.at[f'{nmx}_pct', 'old'], p.at[f'{nmy}_pct', 'old'])

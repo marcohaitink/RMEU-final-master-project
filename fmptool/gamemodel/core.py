@@ -96,8 +96,9 @@ def prepare_events(events, matches):
     e['tsec'] = (e.ts - e.ts.min()).dt.total_seconds()           # season-wide seconds, for window maths
     e['minute'] = e.timeMin + 1
     e['clock'] = e.timeMin.astype(str) + ':' + e.timeSec.astype(str).str.zfill(2)
-    # keepers: anyone with a keeper-only event in that match
-    gk = e[e.typeId.isin([11, 41, 52, 54, 59]) | e.q_goal_kick | e.q_gk_throw][
+    # keepers: anyone with a keeper-only event in that match (not goal kicks: centre-backs take them too). Only a
+    # fallback: add_roles replaces it with the feed's own position (goalkeeper formation slot) wherever there is one
+    gk = e[e.typeId.isin([11, 41, 52, 54, 59]) | e.q_gk_throw][
         ['match_id', 'playerId']
     ].drop_duplicates()
     e['is_gk'] = pd.MultiIndex.from_frame(e[['match_id', 'playerId']]).isin(pd.MultiIndex.from_frame(gk))
@@ -459,6 +460,8 @@ def add_roles(e, raw):
     e = e.merge(fs, on='id', how='left'); e['slot'] = e.slot.fillna(0).astype(int)
     roles = freeze_roles(slot_roles(e, groups))
     e['role'] = [roles.get((f, s)) if s > 0 else None for f, s in zip(e.formation, e.slot)]
+    # keeper = the goalkeeper slot (substitute keepers included); events without a slot keep prepare_events' flag
+    e['is_gk'] = np.where(e.slot > 0, e.role.eq('goalkeeper'), e.is_gk)
     return e, roles
 
 def slot_segments(raw, roles):

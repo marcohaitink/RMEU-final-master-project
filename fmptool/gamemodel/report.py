@@ -326,15 +326,37 @@ def find_portrait(player, team_name, assets_dir=None):
             name = _slug(f).split('-fc-')[0].split('-inter-')[0]
             if name.startswith(ini) and (name.endswith('-' + sur) or f'-{sur}-' in name + '-'):
                 return os.path.join(d, f)
+    # fallback: the only file sharing a distinctive name part (>= 4 letters, word start) - nicknames and letters
+    # the slug drops: 'Valde' -> victor-valdepenas-..., 'Rafa Obrador' -> rafel-obrador-..., 'Ł. Skorupski' ->
+    # ukasz-skorupski-...
+    words = {f: re.split(r'-\d{4}-\d{2}-', _slug(f))[0].split('-')[1:] for f in files}   # file's first name skipped
+    for t in sorted((p for p in parts if len(p) >= 4), key=len, reverse=True):
+        hits = [f for f, w in words.items() if any(x.startswith(t) for x in w)]
+        if len(hits) == 1: return os.path.join(d, hits[0])
     return None
 
+def _head_crop(im, k=1.30, top_pad=0.10):
+    """Head-and-shoulders square from an upper-body player portrait on a transparent background (footylogos Serie A
+    portraits), framed like the UCL headshots: head width from the top 12% of the figure, crop = head width / 0.42 *
+    k, starting top_pad * crop above the head."""
+    im = im.convert('RGBA'); a = np.asarray(im.getchannel('A')) > 20
+    ys, xs = np.nonzero(a)
+    if not len(ys): return im
+    y0 = ys.min(); hb = ys < y0 + 0.12 * (ys.max() - y0)
+    cx = int(xs[hb].mean()); side = int((xs[hb].max() - xs[hb].min()) / 0.42 * k)
+    top = max(0, int(y0 - top_pad * side))
+    return im.crop((cx - side // 2, top, cx + side // 2, top + side))
+
+
 def _data_uri(path, max_px=240):
-    """Embed an image file: SVG as is, raster images downscaled (Pillow, installed with matplotlib)."""
+    """Embed an image file: SVG as is, raster images downscaled (Pillow, installed with matplotlib); player portraits
+    ('-portrait-' in the file name) are cropped to head and shoulders first (_head_crop)."""
     if path.lower().endswith('.svg'):
-        return 'data:image/svg+xml;base64,' + base64.b64encode(open(path, 'rb').read()).decode()
+        with open(path, 'rb') as f: return 'data:image/svg+xml;base64,' + base64.b64encode(f.read()).decode()
     try:
         from PIL import Image
         im = Image.open(path)
+        if '-portrait-' in os.path.basename(path).lower(): im = _head_crop(im)
         im.thumbnail((max_px, max_px))
         buf = io.BytesIO()
         im.save(buf, format='PNG', optimize=True)
@@ -994,7 +1016,16 @@ REPORT_STRUCTURE = [
             ('at-chances', 'Chance Quality'),
         ],
     ),
-    ('defensive-organisation', 'Defensive Organisation', []),
+    (  # one chapter fills the whole part (def_organisation.def_org_chapter), as in part 2
+        'defensive-organisation',
+        'Defensive Organisation',
+        [
+            ('do-high', 'High Press'),
+            ('do-mid', 'Mid Block'),
+            ('do-low', 'Low Block'),
+            ('do-duels', 'Duels and Discipline'),
+        ],
+    ),
     ('defensive-transition', 'Defensive Transition', []),
     ('set-pieces', 'Set Pieces', []),
 ]

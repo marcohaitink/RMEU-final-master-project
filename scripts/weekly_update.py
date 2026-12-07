@@ -63,7 +63,8 @@ def main():
     for nv, fk, title in (('NOTES_BUILDUP', 'findings_buildup', 'Build-up'),
                           ('NOTES_PROGRESSION', 'findings_progression', 'Progression'),
                           ('NOTES_FINISHING', 'findings_finishing', 'Finishing'),
-                          ('NOTES_TRANSITION', 'findings_transition', 'Attacking transition')):
+                          ('NOTES_TRANSITION', 'findings_transition', 'Attacking transition'),
+                          ('NOTES_DEF_ORG', 'findings_def_org', 'Defensive organisation')):
         notes = gu.numbers_in_notes(ns.get(nv, {}))
         if not notes:
             continue
