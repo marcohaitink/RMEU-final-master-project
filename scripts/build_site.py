@@ -196,21 +196,12 @@ def build_league(key, season=None, images=True, log=print):
             shutil.copyfile(live, dst)
             reports[HOME['team']] = dict(kind='live', note=f'Updated weekly · data to {meta["status"]}',
                                          href=f'report.html?r={key}/{season}/{live.stem}')
-        fz = paths.OUTPUTS / 'reports' / 'frozen' / key / season
-        today = datetime.date.today().isoformat(); best = None
-        for mf in sorted(fz.glob('*.json')) if fz.exists() else []:
-            man = json.loads(mf.read_text(encoding='utf-8'))
-            if man.get('for_team') != HOME['team'] or man['match']['date'] < today: continue
-            if not mf.with_suffix('.html').exists(): continue
-            if best is None or man['match']['date'] < best[1]['match']['date']: best = (mf, man)
-        if best:
-            mf, man = best; dst = MOP / 'reports' / 'frozen' / key / season / mf.with_suffix('.html').name
-            dst.parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(mf.with_suffix('.html'), dst)
-            m = man['match']
-            reports[man['team']] = dict(kind='frozen', href=f'report.html?r=frozen/{key}/{season}/{dst.stem}',
-                                        note=f"Next opponent · built before {gc.display_name(m['home'])} vs "
-                                             f"{gc.display_name(m['away'])} (GW{m['week']}, {m['date']}) · "
-                                             f"data to {man['status']}")
+    # frozen opponent reports of the home club's upcoming matches, any competition, kept in the opponent's league
+    for mf, man in upcoming_frozen():
+        if man['league'] != key: continue
+        dst = MOP / 'reports' / 'frozen' / key / season / mf.with_suffix('.html').name
+        dst.parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(mf.with_suffix('.html'), dst)
+        reports[man['team']] = frozen_entry(man, key, season, dst.stem)
 
     # league file
     table = [dict(key=t, name=name[t], **{k: int(T.at[t, k]) for k in ('rank', 'mp', 'w', 'd', 'l', 'gf', 'ga', 'gd',
@@ -331,6 +322,24 @@ def build_league(key, season=None, images=True, log=print):
                             rank=x['rank'], pts=x['pts']) for x in table])
 
 
+def upcoming_frozen():
+    """[(manifest path, manifest)] of frozen reports for the home club's matches from today on, soonest first."""
+    today = datetime.date.today().isoformat(); out = []
+    for mf in sorted((paths.OUTPUTS / 'reports' / 'frozen').glob('*/*/*.json')):
+        man = json.loads(mf.read_text(encoding='utf-8'))
+        if man.get('for_team') == HOME['team'] and man['match']['date'] >= today and mf.with_suffix('.html').exists():
+            out.append((mf, man))
+    return sorted(out, key=lambda x: x[1]['match']['date'])
+
+
+def frozen_entry(man, key, season, stem):
+    m = man['match']; lab = m.get('label') or f"GW{m['week']}"
+    return dict(kind='frozen', team_key=man['team'], league=key, date=m['date'],
+                href=f'report.html?r=frozen/{key}/{season}/{stem}',
+                note=f"Next opponent · built before {gc.display_name(m['home'])} vs {gc.display_name(m['away'])} "
+                     f"({lab}, {m['date']}) · data to {man['status']}")
+
+
 def stamp_site(home):
     """SITE.dataThrough / SITE.updated in docs/assets/js/site.js from the home league's store."""
     p = paths.DOCS / 'assets' / 'js' / 'site.js'; s = p.read_text(encoding='utf-8')
@@ -355,6 +364,14 @@ def build(keys=None, season=None, images=True):
     order = [x.key for x in leagues.LEAGUES]
     idx = dict(built=datetime.datetime.now().isoformat(timespec='seconds'), home=dict(HOME, name='Inter Milan',
                slug='inter-milan'), leagues=sorted(have.values(), key=lambda x: order.index(x['key'])))
+    # every upcoming frozen opponent report is listed with the home league (menu, builder), soonest first
+    home = next((x for x in idx['leagues'] if x['key'] == HOME['league']), None)
+    if home is not None:
+        fz = []
+        for x in idx['leagues']:
+            fz += [r for r in x.get('reports', []) if r.get('kind') == 'frozen']
+        home['reports'] = [r for r in home.get('reports', []) if r.get('kind') != 'frozen'] + \
+            sorted({r['href']: r for r in fz}.values(), key=lambda r: r.get('date', ''))
     dump(idx_path, idx)
     if HOME['league'] in have: stamp_site(have[HOME['league']])
     tot = sum(f.stat().st_size for f in MOP.rglob('*') if f.is_file())

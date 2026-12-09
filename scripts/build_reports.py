@@ -155,16 +155,17 @@ def freeze(league, team, opponent, match, season=None, D=None):
     D = D or gc.build_all(leagues.season_dir(league, season)); M = D['matches']
     ids = sorted(M[M.date.astype(str).str[:10] < str(match['date'])[:10]].match_id)
     d = FROZEN / league / D['season']; d.mkdir(parents=True, exist_ok=True)
-    stem = f'{gr._slug(gc.display_name(opponent))}_before_gw{int(match["week"]):02d}'
+    label = match.get('label') or f'GW{int(match["week"])}'           # 'GW15' (league) or 'UCL MD6' (Europe)
+    stem = f'{gr._slug(gc.display_name(opponent))}_before_{gr._slug(label) if match.get("label") else "gw%02d" % int(match["week"])}'
     notes_file = OPP_NOTES / f'{stem}.md'
     title = (f'{gc.display_name(opponent)} - before {gc.display_name(match["home"])} vs '
-             f'{gc.display_name(match["away"])} (GW{int(match["week"])}, {str(match["date"])[:10]})')
+             f'{gc.display_name(match["away"])} ({label}, {str(match["date"])[:10]})')
     if not notes_file.exists():
         notes_file.parent.mkdir(parents=True, exist_ok=True)
         notes_file.write_text(gn.template(title, [x['id'] for x in _parts()]), encoding='utf-8')
     man = dict(league=league, season=D['season'], team=opponent, name=gc.display_name(opponent), for_team=team,
                match=dict(date=str(match['date'])[:10], week=int(match['week']), home=match['home'],
-                          away=match['away']),
+                          away=match['away'], label=label, competition=match.get('competition') or leagues.get(league).name),
                match_ids=ids, n_matches=len(ids), status=gc.data_status(store._sub(D, set(ids)))['text'],
                notes=str(notes_file.relative_to(paths.ROOT)), parts=_parts(),
                frozen=datetime.datetime.now().isoformat(timespec='seconds'), code=store._git_commit())
@@ -182,7 +183,8 @@ def render_frozen(manifest, D=None):
     Ds = store._sub(D, set(man['match_ids']))
     E = episodes(Ds); metrics = store.metrics_table(Ds)
     m = man['match']; vs = gc.display_name(man['for_team'])
-    extra = f'frozen before {gc.display_name(m["home"])} vs {gc.display_name(m["away"])} (GW{m["week"]}, {m["date"]})'
+    extra = (f'frozen before {gc.display_name(m["home"])} vs {gc.display_name(m["away"])} '
+             f'({m.get("label") or "GW%s" % m["week"]}, {m["date"]})')
     out = Path(manifest).with_suffix('.html')
     notes_extra = paths.ROOT / man['notes'] if man.get('notes') else None
     r = build_one(Ds, E, metrics, man['team'], out, extra_stamp=extra, notes_extra=notes_extra)
@@ -247,9 +249,24 @@ def main():
                     help=f'freeze the report of {HOME["name"]}\'s next opponent (kept if it exists, then re-rendered '
                          f'with its match notes, notes/opponents/<file>.md)')
     ap.add_argument('--render-frozen', metavar='MANIFEST', help='re-render a frozen report from its manifest')
+    ap.add_argument('--freeze-opponent', metavar='TEAM',
+                    help=f'freeze TEAM (of --league) before a match against {HOME["name"]} in any competition; with '
+                         '--date YYYY-MM-DD, --venue home|away (TEAM\'s side) and --label (e.g. "UCL MD6")')
+    ap.add_argument('--date'); ap.add_argument('--venue', choices=['home', 'away'], default='home')
+    ap.add_argument('--label', help='round label shown on the report, e.g. "UCL MD6" (default GW<week>)')
     a = ap.parse_args()
     setup()
     if a.render_frozen: return render_frozen(a.render_frozen) and 0
+    if a.freeze_opponent:
+        if not a.date: sys.exit('--freeze-opponent needs --date YYYY-MM-DD')
+        D = gc.build_all(leagues.season_dir(a.league, a.season))
+        opp = resolve(sorted(set(D['matches'].home) | set(D['matches'].away)), [a.freeze_opponent])[0]
+        home, away = (opp, HOME['team']) if a.venue == 'home' else (HOME['team'], opp)
+        lab = a.label or ''
+        comp = {'UCL': 'UEFA Champions League', 'UEL': 'UEFA Europa League', 'UECL': 'UEFA Conference League'}
+        m = dict(date=a.date, week=int(''.join(c for c in lab.split()[-1] if c.isdigit()) or 0) if lab else 0,
+                 home=home, away=away, label=lab or None, competition=comp.get(lab.split()[0]) if lab else None)
+        return freeze(a.league, HOME['team'], opp, m, a.season, D=D) and 0
     if a.freeze_next_opponent:
         p, how = ensure_next_frozen(season=a.season, rerender=True)
         print(f'next opponent: {how}' + (f' ({p})' if p else '')); return 0

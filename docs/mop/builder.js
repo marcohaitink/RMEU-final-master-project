@@ -145,7 +145,7 @@ function fresh(r) {
 /* ---------- step 1: match */
 function stepMatch() {
   const L = IDX.leagues.find(x => x.key === IDX.home.league), fz = (L && L.reports || []).filter(x => x.kind === 'frozen');
-  $('s-match').innerHTML = fz.length ? `<select id="rsel">${fz.map(x => { const r = new URLSearchParams(x.href.split('?')[1]).get('r'); return `<option value="${r}">${esc(x.team)}</option>`; }).join('')}</select>
+  $('s-match').innerHTML = fz.length ? `<select id="rsel">${fz.map(x => { const r = new URLSearchParams(x.href.split('?')[1]).get('r'); const m = /before (.*?) \((.+?), (\d{4}-\d\d-\d\d)\)/.exec(x.note || ''); return `<option value="${r}">${esc(x.team)}${m ? ` · ${esc(m[2])}, ${new Date(m[3]).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ''}</option>`; }).join('')}</select>
     <p class="b-note">${esc(MAN.note)}</p>
     <p class="b-note">The builder starts from this frozen report: numbers as they were before the match, with the match notes written in <code>notes/opponents/</code>. Pitch diagrams come from the club page (latest data: the same matches until this game is played).</p>`
     : '<p>No frozen next-opponent report yet. Run <code>scripts/weekly_update.py</code>.</p>';
@@ -313,7 +313,7 @@ async function boot() {
   let r = new URLSearchParams(location.search).get('r');
   if (!r && fz.length) r = new URLSearchParams(fz[0].href.split('?')[1]).get('r');
   if (!r || !/^frozen\/[a-z0-9_-]+\/[a-z0-9_-]+\/[a-z0-9_-]+$/.test(r)) { $('s-match').innerHTML = '<p>No frozen next-opponent report yet. Run <code>scripts/weekly_update.py</code>.</p>'; return; }
-  const [, lg, se, stem] = r.split('/'), slug = stem.replace(/_before_gw\d+$/, '');
+  const [, lg, se, stem] = r.split('/'), slug = stem.replace(/_before_[a-z0-9-]+$/, '');
   const rep = fz.find(x => x.href.endsWith(r)) || {};
   MAN = { name: rep.team || slug, note: rep.note || '', match: (rep.note || '').replace(/^Next opponent · built before /, '').replace(/ · data to .*$/, '') };
   BASE = `data/${lg}/${se}/`; DATA = await getJSON(BASE + 'league.json');

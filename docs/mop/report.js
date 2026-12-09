@@ -9,7 +9,7 @@ const SAFE = /^[a-z0-9_-]+(\/[a-z0-9_-]+)+$/.test(R);
 const SRC = SAFE ? `reports/${R}.html` : '';
 document.getElementById('open-raw').href = SRC || '#';
 { const p = R.split('/'), fz = p[0] === 'frozen', lg = fz ? p[1] : p[0], se = fz ? p[2] : p[1];
-  const club = fz ? p[3].replace(/_before_gw\d+$/, '') : p[2];
+  const club = fz ? p[3].replace(/_before_[a-z0-9-]+$/, '') : p[2];
   document.getElementById('club-link').href = `club.html#${lg}/${se}/${club}`;
   if (fz) { const b = document.getElementById('build-link'); b.href = `builder.html?r=${R}`; b.hidden = false; }
   fetch('data/index.json').then(r => r.json()).then(idx => {

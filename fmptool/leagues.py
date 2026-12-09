@@ -8,6 +8,7 @@ dropped), so `folder` is that prefix; `key` is ours ('la-liga'); `name` is what 
     leagues.season_dir('la-liga', '2026-2027')        # .../Primera-Divisi-n_2026-2027_<id>
     leagues.latest_season('bundesliga')               # '2026-2027' (newest folder on disk)
     leagues.available()                               # [(league, season), ...] found on disk
+    leagues.season_dir('ucl')                         # .../UEFA-Champions-League_2026-2027_<id> (EUROPE)
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,14 +35,26 @@ LEAGUES = [
     League('eredivisie', 'Eredivisie', 'Eredivisie', 'Netherlands', 'eredivisie'),
     League('belgian-pro-league', 'Belgian Pro League', 'First-Division-A', 'Belgium', 'belgian-pro-league'),
 ]
-_BY = {x.key: x for x in LEAGUES} | {x.folder.lower(): x for x in LEAGUES} | {x.name.lower(): x for x in LEAGUES}
+# European club competitions: used for calendars, results and light opponent reports only - league context (metrics,
+# ranks, percentiles) stays league-only. Only the clubs of LEAGUES are in scope; other participants appear as opponents.
+EUROPE = [
+    League('ucl', 'UEFA Champions League', 'UEFA-Champions-League', 'Europe', ''),
+    League('uel', 'UEFA Europa League', 'UEFA-Europa-League', 'Europe', ''),
+    League('uecl', 'UEFA Conference League', 'UEFA-Conference-League', 'Europe', ''),
+]
+_ALL = LEAGUES + EUROPE
+_BY = {x.key: x for x in _ALL} | {x.folder.lower(): x for x in _ALL} | {x.name.lower(): x for x in _ALL}
+
+
+def is_europe(league):
+    return get(league) in EUROPE
 
 
 def get(league):
     """League by key, scraper folder prefix or display name (any case): 'la-liga', 'Primera-Divisi-n', 'La Liga'."""
     x = _BY.get(str(league).strip().lower()) or _BY.get(str(league).strip().lower().replace(' ', '-'))
     if x is None:
-        raise KeyError(f'unknown league {league!r}; known: {", ".join(x.key for x in LEAGUES)}')
+        raise KeyError(f'unknown league {league!r}; known: {", ".join(x.key for x in _ALL)}')
     return x
 
 
@@ -84,7 +97,7 @@ def available(season=None):
 def of_folder(folder):
     """League of a season folder path or name: '.../Primera-Divisi-n_2026-2027_<id>' -> League('la-liga', ...)."""
     name = Path(folder).name
-    for lg in sorted(LEAGUES, key=lambda x: -len(x.folder)):
+    for lg in sorted(_ALL, key=lambda x: -len(x.folder)):
         if name.startswith(lg.folder + '_'):
             return lg
     raise KeyError(f'no known league for folder {name}')
