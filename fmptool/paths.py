@@ -28,9 +28,9 @@ DOCS = ROOT / 'docs'                            # the website (GitHub Pages serv
 REPORT_FILE = DOCS / 'reports' / 'model-of-play.html'
 
 
-def season_dir(season, league='Serie-A'):
-    """Folder of one league-season inside DATA_ROOT, e.g. season_dir('2026-2027') -> .../Serie-A_2026-2027_<id>."""
-    hits = sorted(Path(DATA_ROOT).glob(f'{league}_{season}_*'))
-    if not hits:
-        raise FileNotFoundError(f'No {league} {season} folder in {DATA_ROOT}')
-    return str(hits[0])
+def season_dir(season=None, league='serie-a'):
+    """Folder of one league-season inside DATA_ROOT: season_dir('2026-2027') -> .../Serie-A_2026-2027_<id>,
+    season_dir('2026-2027', 'la-liga') -> .../Primera-Divisi-n_2026-2027_<id>. League: our key, the scraper's folder
+    prefix or the display name (see fmptool.leagues); season None = latest on disk."""
+    from fmptool import leagues                     # here, not at the top: leagues imports this module
+    return leagues.season_dir(league, season)

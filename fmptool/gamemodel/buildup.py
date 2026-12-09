@@ -245,9 +245,9 @@ def team_table(ep, D):
                         'passes_per_episode': g.n_pass.mean(), 'pressed_pct': g.pressed.mean() * 100})
     pr = ep[ep.progressed]
     ls = pr.groupby(['team', 'exit_lane'], observed=True).size().unstack(fill_value=0)
-    ls = ls.div(ls.sum(1), axis=0) * 100
-    out['exit_left_pct'] = ls[['L half-space', 'L wing']].sum(1)
-    out['exit_right_pct'] = ls[['R half-space', 'R wing']].sum(1)
+    ls = ls.div(ls.sum(axis=1), axis=0) * 100
+    out['exit_left_pct'] = ls[['L half-space', 'L wing']].sum(axis=1)
+    out['exit_right_pct'] = ls[['R half-space', 'R wing']].sum(axis=1)
     out['exit_centre_pct'] = ls['Centre']
     return out.join(goal_kick_table(D)[['short_pct', 'long_pct']].add_prefix('gk_'))
 

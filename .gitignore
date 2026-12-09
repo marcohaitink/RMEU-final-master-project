@@ -38,3 +38,10 @@ build/
 .idea/
 .DS_Store
 .Rhistory
+
+# ---- generated website data (scripts/build_site.py, weekly_update.py): published only on the gh-pages branch
+/docs/mop/data/
+/docs/mop/img/
+/docs/mop/logos/
+/docs/mop/reports/
+/docs/reports/

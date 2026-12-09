@@ -156,13 +156,13 @@ def finishing_episodes(D):
             [F.is_first, F.prev_phase == 'att_transition', F.prev_phase == 'progression', F.prev_phase == 'build_up'],
             [seq_start, 'regain (after 10 s)', 'from middle third', 'from own third'], 'other')
         nxt = s[['team', 'grp', 'set_piece']].shift(-1)
-        sp_won = ((nxt.team == s.team) & (nxt.grp == s.grp) & nxt.set_piece.fillna(False).astype(bool))
+        sp_won = ((nxt.team == s.team) & (nxt.grp == s.grp) & nxt.set_piece.eq(True))
         end = s.end_type.reindex(L.seq_id).values
         is_last = (L.n_x.isna()).values
         ep['outcome'] = np.select(
             [ep.n_shots > 0, L.n_x.notna() & (L.n_x < gc.THIRD2),
              is_last & np.isin(end, ['turnover', 'stop_lost']),
-             is_last & sp_won.reindex(L.seq_id).fillna(False).values],
+             is_last & sp_won.reindex(L.seq_id, fill_value=False).values],
             ['shot', 'back to middle third', 'lost', 'set piece won'], 'kept (stoppage)')
         return ep
     return _cached('episodes', D, run)
@@ -341,15 +341,15 @@ def team_table(ep, D):
     out['on_target_pct'] = gs.on_target.mean() * 100; out['xgot_pm'] = gs.xgot.sum() / nm
     out['xgot_minus_xg_pm'] = out.xgot_pm - out.xg_pm; out['goals_minus_xgot_pm'] = out.goals_pm - out.xgot_pm
     be = box_entries(D); m = pd.crosstab(be.team, be.method).reindex(columns=METHOD_ORDER, fill_value=0)
-    out['box_entries_pm'] = m.sum(1) / nm
+    out['box_entries_pm'] = m.sum(axis=1) / nm
     for k in METHOD_ORDER: out[f'entry_{k}_pm'] = m[k] / nm
-    out['entry_cross_share_pct'] = m.cross / m.sum(1) * 100
+    out['entry_cross_share_pct'] = m.cross / m.sum(axis=1) * 100
     sd = pd.crosstab(be.team, be.side, normalize='index') * 100
     for k in SIDES: out[f'entry_{k}_pct'] = sd.get(k, 0)
     ln = pd.crosstab(be.team, be.lane.astype(str), normalize='index') * 100
     for lane_, slug in LANE_SLUG.items():
         if slug != 'centre': out[f'entry_{slug}_pct'] = ln.get(lane_, 0)      # centre lane = entry_centre_pct
-    for k in ('pass', 'carry'): out[f'entry_{k}_share_pct'] = m[k] / m.sum(1) * 100
+    for k in ('pass', 'carry'): out[f'entry_{k}_share_pct'] = m[k] / m.sum(axis=1) * 100
     out['xg_per_entry'] = be.groupby('team').xg10.mean()
     cr = crosses(D); gc_ = cr.groupby('team')
     out['crosses_pm'] = gc_.size() / nm; out['cross_cmp_pct'] = gc_.completed.mean() * 100
@@ -449,7 +449,7 @@ TOP_SOURCE_MIN_SHOTS = 5    # xG per shot by source: team needs >= 5 shots of th
 
 
 def top_sources(D, team, by='xg_pm', top=3, min_shots=TOP_SOURCE_MIN_SHOTS):
-    """The team's biggest shot-creation sources: by='xg_pm' (xG per match, all sources, league = all 20 teams) or
+    """The team's biggest shot-creation sources: by='xg_pm' (xG per match, all sources, league = all its teams) or
     'xg_per_shot' (sources with >= min_shots team shots, league = teams with >= min_shots such shots). Each row: how,
     value, rank, n_teams, league_avg (mean of the teams compared), shots."""
     fs = finishing_shots(D); nm = _matches_per_team(D)
@@ -1322,30 +1322,45 @@ def finishing_findings(ep, D, team):
     x = ep[ep.team == team]; tt = team_table(ep, D); name = gc.display_name(team); T = tt.loc[team]; F = {}
     pt = profile_table(ep, D); px, py = pt.loc[team, 'width_pct'], pt.loc[team, 'threat_pct']
     quad = PROFILE_QUADRANTS[('t' if py >= 50 else 'b') + ('r' if px >= 50 else 'l')]
+    tag = gr.tag
     F['league'] = [
         f'{name} have {len(x)} last-third episodes in {x.match_id.nunique()} matches ({T.episodes_pm:.1f} per match, '
         f'{R(tt.episodes_pm, team)}).',
-        f'{P(T.box_pct)} reach the box ({R(tt.box_pct, team)}), {P(T.shot_pct)} produce a shot ({R(tt.shot_pct, team)})'
-        f' and {P(T.lost_pct)} are lost ({R(tt.lost_pct, team)}).',
-        f'Open-play xG from settled attacks: {T.xg_pm:.2f} per match ({R(tt.xg_pm, team)}; league average '
-        f'{tt.xg_pm.mean():.2f}), {T.goals_pm:.2f} goals.',
+        tag(f'{P(T.box_pct)} reach the box ({R(tt.box_pct, team)}), {P(T.shot_pct)} produce a shot '
+            f'({R(tt.shot_pct, team)}) and {P(T.lost_pct)} are lost ({R(tt.lost_pct, team)}).', tt.box_pct, team, 1),
+        tag(f'Open-play xG from settled attacks: {T.xg_pm:.2f} per match ({R(tt.xg_pm, team)}); goals '
+            f'{T.goals_pm:.2f} per match ({R(tt.goals_pm, team)}).', tt.xg_pm, team, 1),
+        tag(f'Wings in the last third, left vs right: {T.takeon_lwing_pm:.1f} vs {T.takeon_rwing_pm:.1f} take-ons per '
+            f'match (left {R(tt.takeon_lwing_pm, team)}; right {R(tt.takeon_rwing_pm, team)}); '
+            f'{P(T.carry_share_lwing_pct)} vs {P(T.carry_share_rwing_pct)} of wing box entries are carries.',
+            tt.takeon_lwing_pm, team, 0),
         f'Profile map: Width at the {gr._ord(int(round(px)))} league percentile, Threat at the '
         f'{gr._ord(int(round(py)))} - "{quad.lower()}" side of '
         'the map.',
     ]
     nw, _, _ = network_passes(D, team); ab = lambda r: ROLE_ABBR.get(r, r)
-    links = nw.groupby(['playerName', 'receiver']).size().nlargest(3)
+    occ = pd.concat([nw[['role', 'playerName']].set_axis(['role', 'p'], axis=1),
+                     nw[['receiver_role', 'receiver']].set_axis(['role', 'p'], axis=1)])
+    main = occ.groupby('role').p.agg(lambda v: v.value_counts().index[0])          # most frequent player per position
+    lab = lambda r: f'{ab(r)} ({bu._surname(main.get(r, ""))})'
+    links = nw.groupby(['role', 'receiver_role']).size().nlargest(3)
     made = nw.groupby('role').size() / len(nw) * 100; got = nw.groupby('receiver_role').size() / len(nw) * 100
     inv = pass_involvement(D, team).head(3)
+    per = {}
+    for tm in tt.index:
+        p_, _, _ = network_passes(D, tm)
+        per[tm] = len(p_) / max(ep[ep.team == tm].match_id.nunique(), 1)
+    per = pd.Series(per, name='pn_passes_pm')
     F['Q6'] = [
         f'{len(nw)} completed open-play passes inside the final third between the 11 most played positions '
-        f'({len(nw) / max(nw.match_id.nunique(), 1):.0f} per match).',
-        'Most frequent links: ' + ', '.join(f'{bu._surname(a)} → {bu._surname(b)} {n}' for (a, b), n in links.items())
-        + '.',
+        f'({per[team]:.0f} per match, {R(per, team)}).',
+        gr.sub_list('Most frequent links between positions:', [f'{lab(a)} → {lab(b)} {n}' for (a, b), n in links.items()]),
         'Positions making the most of these passes: '
         + ', '.join(f'{ab(r)} {v:.0f}%' for r, v in made.nlargest(3).items())
         + '; receiving the most: ' + ', '.join(f'{ab(r)} {v:.0f}%' for r, v in got.nlargest(3).items()) + '.',
-        'Most involved per 90 (≥ 270 min): ' + ', '.join(f'{p} {r.total_p90:.1f}' for p, r in inv.iterrows()) + '.',
+        gr.sub_list('Most involved per 90 (≥ 270 min; passes made, received, total):',
+                    [f'{p} ({r.made_p90:.1f}, {r.received_p90:.1f}, {r.total_p90:.1f})' for p, r in inv.iterrows()]),
+        f'{P(T.zone14_touch_pct)} of last-third touches in Zone 14 ({R(tt.zone14_touch_pct, team)}).',
     ]
     st = outcome_mix(x, 'state').reindex(STATES)
     v = lambda s, c: st.loc[s, c] if s in st.index and pd.notna(st.loc[s, c]) else np.nan
@@ -1358,18 +1373,32 @@ def finishing_findings(ep, D, team):
         f'{T.shots_outside_box_pm:.1f} per match ({R(tt.shots_outside_box_pm, team)}).',
         f'{T.box_entries_pm:.1f} box entries per match ({R(tt.box_entries_pm, team)}): pass {T.entry_pass_pm:.1f}, '
         f'cross {T.entry_cross_pm:.1f} ({R(tt.entry_cross_pm, team)}), carry {T.entry_carry_pm:.1f}.',
+        gr.sub_list('Box entries by method (share of entries):',
+                    [f'{k} {P(T[c])} ({R(tt[c], team)})' for k, c in (('pass', 'entry_pass_share_pct'),
+                                                                     ('cross', 'entry_cross_share_pct'),
+                                                                     ('carry', 'entry_carry_share_pct'))]),
+        gr.sub_list('Box entries by lane, left to right:',
+                    [f'{k} {P(T[c])} ({R(tt[c], team)})' for k, c in (('left wing', 'entry_lwing_pct'),
+                                                                     ('left half-space', 'entry_lhs_pct'),
+                                                                     ('centre', 'entry_centre_pct'),
+                                                                     ('right half-space', 'entry_rhs_pct'),
+                                                                     ('right wing', 'entry_rwing_pct'))]),
         f'Most xG within 10 s per entry (lane and method, ≥ {BEST_MIN_ENTRIES} entries): ' + ', '.join(
             f'{b["label"]} {b["xg_per_entry"]:.3f} (n={b["entries"]}; {gr._ord(b["rank"])} of {b["n_teams"]}, '
             f'league avg {b["league_avg"]:.3f})' for b in best) + '.',
     ]
     ct = creation_table(D, team); top = ct.sort_values('xg_pm', ascending=False).head(3)
     F['Q2'] = [
-        f'{T.shots_pm:.1f} open-play shots per match from settled attacks ({R(tt.shots_pm, team)}), {T.xg_pm:.2f} xG.',
+        f'{T.shots_pm:.1f} open-play shots per match from settled attacks ({R(tt.shots_pm, team)}), {T.xg_pm:.2f} xG '
+        f'({R(tt.xg_pm, team)}).',
         'Biggest sources of xG per match: ' + ', '.join(
             f'{k} {r.xg_pm:.2f} (league {r.league_xg_pm:.2f}, rank {int(r.rank_xg_pm)})' for k, r in top.iterrows())
         + '.',
         'xG per shot by source (team vs league): ' + ', '.join(
             f'{k} {r.xg_per_shot:.3f} vs {r.league_xg_per_shot:.3f}' for k, r in ct.iterrows() if r.shots >= 5) + '.',
+        gr.sub_list(f'Best xG per shot by source (≥ {TOP_SOURCE_MIN_SHOTS} shots; rank among the teams with as many):',
+                    [f'{r["how"]} {r["value"]:.3f} ({gr._ord(r["rank"])} of {r["n_teams"]}, league avg '
+                     f'{r["league_avg"]:.3f}; {r["shots"]} shots)' for r in top_sources(D, team, 'xg_per_shot')]),
     ]
     sd = side_table(D, team).reset_index()
     F['Q3'] = [
@@ -1381,15 +1410,19 @@ def finishing_findings(ep, D, team):
     ]
     cs = crossers(D, team).head(3)
     F['Q4'] = [
-        f'{T.crosses_pm:.1f} open-play crosses per match ({R(tt.crosses_pm, team)}), {P(T.cross_cmp_pct)} completed '
+        f'{CROSS_CORNERS[_corner(tt, team, "crosses_pm", "cross_cmp_pct")]}: {T.crosses_pm:.1f} open-play crosses per '
+        f'match ({R(tt.crosses_pm, team)}), {P(T.cross_cmp_pct)} completed '
         f'({R(tt.cross_cmp_pct, team)}; league {P(tt.cross_cmp_pct.mean())}).',
+        f'Crosses from the left / right: {T.crosses_left_pm:.1f} / {T.crosses_right_pm:.1f} per match.',
         f'{T.cross_xg_per_100:.1f} xG within 10 s per 100 crosses ({R(tt.cross_xg_per_100, team)}; league '
         f'{tt.cross_xg_per_100.mean():.1f}).',
         'Main crossers: ' + ', '.join(f'{p} {int(r.crosses)} ({r.completed_pct:.0f}% completed)'
                                       for p, r in cs.iterrows()) + '.',
     ]
     F['Q5'] = [
-        f'{T.xg_per_shot:.3f} xG per shot ({R(tt.xg_per_shot, team)}; league {tt.xg_per_shot.mean():.3f}); '
+        f'{VOLUME_QUALITY_CORNERS[_corner(tt, team, "shots_pm", "xg_per_shot")]}: {T.shots_pm:.1f} shots per match '
+        f'({R(tt.shots_pm, team)}), {T.xg_per_shot:.3f} xG per shot ({R(tt.xg_per_shot, team)}; '
+        f'league {tt.xg_per_shot.mean():.3f}); '
         f'{P(T.big_chance_pct)} big chances ({R(tt.big_chance_pct, team)}).',
         f'{P(T.on_target_pct)} of shots on target ({R(tt.on_target_pct, team)}).',
         f'Per match: xG {T.xg_pm:.2f} → xGOT {T.xgot_pm:.2f} ({R(tt.xgot_pm, team)}) → goals {T.goals_pm:.2f}. '
@@ -1402,7 +1435,8 @@ def finishing_findings(ep, D, team):
             f'{p} {r.xg_p90:.2f} ({int(r.shots)} shots, xGOT {r.xgot:.1f}, {int(r.goals)} goals)'
             for p, r in sh.iterrows()) + '.',
         'Highest xA (xG of the shots assisted) per 90: ' + ', '.join(
-            f'{p} {r.xa_p90:.2f} ({int(r.shot_assists)} shot assists, {int(r.box_entries)} box entries)'
+            f'{p} {r.xa_p90:.2f} ({int(r.shot_assists)} shot assists, {int(r.box_entries)} box entries, '
+            f'{r.xa:.2f} xA)'
             for p, r in cr_.iterrows()) + '.',
     ]
     return F

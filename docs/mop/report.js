@@ -1,8 +1,22 @@
-/* Model of Play tab: embeds the generated report and drives it from the site's sidebar.
+/* Team Analysis report viewer: report.html?r=<league>/<season>/<club> or ?r=frozen/<league>/<season>/<file>
+ * (files in docs/mop/reports, copied there by scripts/build_site.py). Embeds the report and drives it from the sidebar.
  * The report stays exactly as gm_report.write_report() produces it; this script only hides its own
  * title block and contents (the page banner and sidebar replace them) and restyles headings to match the site.
  */
-initShell('mop');
+initShell('mop', '../');
+const R = new URLSearchParams(location.search).get('r') || '';
+const SAFE = /^[a-z0-9_-]+(\/[a-z0-9_-]+)+$/.test(R);
+const SRC = SAFE ? `reports/${R}.html` : '';
+document.getElementById('open-raw').href = SRC || '#';
+{ const p = R.split('/'), fz = p[0] === 'frozen', lg = fz ? p[1] : p[0], se = fz ? p[2] : p[1];
+  const club = fz ? p[3].replace(/_before_gw\d+$/, '') : p[2];
+  document.getElementById('club-link').href = `club.html#${lg}/${se}/${club}`;
+  if (fz) { const b = document.getElementById('build-link'); b.href = `builder.html?r=${R}`; b.hidden = false; }
+  fetch('data/index.json').then(r => r.json()).then(idx => {
+    const L = idx.leagues.find(x => x.key === idx.home.league), rp = (L && L.reports) || [];
+    const me = rp.find(x => x.href === `report.html?r=${R}`);
+    mopMenu(me ? (me.kind === 'live' ? 'report' : 'next') : '', '../', idx);
+  }).catch(() => mopMenu('', '../')); }
 
 const frame = document.getElementById('report');
 const toc = document.getElementById('toc');
@@ -12,16 +26,19 @@ const header = document.getElementById('site-header');
 document.getElementById('mop-sub').innerHTML =
   `<span>${SITE.season}</span><span>${SITE.source}</span><span>Updated ${SITE.updated}</span>`;
 
+if (!SAFE) document.getElementById('toc-list').innerHTML = '<li>No report given. Open one from the Team Analysis page.</li>';
+else frame.src = SRC;
+
 const EMBED_CSS = `
   html, body { overflow: hidden !important; background: #fff !important; }
-  main { max-width: none !important; padding: 0 2px 24px !important; }
+  main { max-width: none !important; padding: 8px 24px 24px !important; }
   main > header, main > nav { display: none !important; }
-  :root { --accent: #0a2fd6; }
-  h2, h3, h4 { font-family: "Barlow Condensed", "Arial Narrow", sans-serif; text-transform: uppercase; letter-spacing: .01em; }
-  h2 { font-size: 44px; font-weight: 800; line-height: 1; border-bottom-width: 3px; margin-top: 72px; }
+  :root { --accent: #fe6e3b; }
+  h2, h3, h4 { font-family: "Inter Tight", "Inter", sans-serif; letter-spacing: -.01em; }
+  h2 { font-size: 34px; font-weight: 800; line-height: 1.05; letter-spacing: -.02em; border-bottom-width: 2px; margin-top: 64px; }
   main > section:first-of-type > h2 { margin-top: 0; }
-  h3 { font-size: 32px; font-weight: 700; line-height: 1.05; }
-  h4 { font-size: 24px; font-weight: 700; line-height: 1.1; }
+  h3 { font-size: 26px; font-weight: 700; line-height: 1.1; }
+  h4 { font-size: 20px; font-weight: 700; line-height: 1.15; }
   .num { font-weight: 700; }
   body { font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 `;
@@ -112,13 +129,15 @@ frame.addEventListener('load', () => {
   // fonts + restyle
   const fonts = doc.createElement('link');
   fonts.rel = 'stylesheet';
-  fonts.href = 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;600;700&display=swap';
+  fonts.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Inter+Tight:wght@600;700;800&display=swap';
   doc.head.appendChild(fonts);
   const style = doc.createElement('style');
   style.textContent = EMBED_CSS;
   doc.head.appendChild(style);
 
   // report generation stamp -> banner
+  const h1 = doc.querySelector('main > header h1');
+  if (h1) { document.getElementById('rep-title').textContent = h1.textContent; document.title = h1.textContent + ' · ' + SITE.title; }
   const sub = doc.querySelector('main > header .sub');
   if (sub) document.getElementById('mop-sub').innerHTML =
     sub.textContent.split('·').map(s => `<span>${s.trim()}</span>`).join('');

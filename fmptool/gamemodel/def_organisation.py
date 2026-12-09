@@ -474,7 +474,7 @@ def win_interval(D, team, kind='aerial', n_boot=2000, level=90, seed=0):
     du = duel_events(D); _, sel, win = WIN_KINDS[kind]; d = du[sel(du)]
     x = d[d.team == team]; per = x.assign(w=win(x)).groupby('match_id').w.agg(['sum', 'size'])
     rng = np.random.default_rng(seed); i = rng.integers(0, len(per), (n_boot, len(per)))
-    bs = per['sum'].values[i].sum(1) / per['size'].values[i].sum(1) * 100
+    bs = per['sum'].values[i].sum(axis=1) / per['size'].values[i].sum(axis=1) * 100
     lo, hi = np.percentile(bs, [(100 - level) / 2, 100 - (100 - level) / 2])
     o = d[d.team != team]; lg = win(o).groupby(o.team).mean().mean() * 100
     return dict(value=win(x).mean() * 100, lo=lo, hi=hi, n=len(x), league=lg,
@@ -854,7 +854,8 @@ def fig_activity(D, team):
     fig.add_bar(y=labs, x=tt.loc[team, keys], orientation='h', name=name, marker_color=C['blue'],
                 text=[f'{v:.1f}' for v in tt.loc[team, keys]], textposition='outside', cliponaxis=False,
                 customdata=[int(rk[k]) for k in keys],
-                hovertemplate='%{y}<br>' + name + ' %{x:.2f} (rank %{customdata} of 20, 1 = most)<extra></extra>')
+                hovertemplate='%{y}<br>' + name
+                + f' %{{x:.2f}} (rank %{{customdata}} of {len(tt)}, 1 = most)<extra></extra>')
     return _layout(fig, gc.titled(f'{name}: defensive events per 100 opponent touches (organised defence)')
                    + '<br><sup>per 100 opponent touches, so teams that face less of the ball are not penalised · '
                      'grey = league average</sup>',
@@ -1001,7 +1002,7 @@ DEF_ORG_METHOD = """
 - **Profile map**: Press = mean z-score of (-PPDA, -getting out vs own average, +regains after opponent build-up);
   Denial = mean z-score of (-entries into the own third, -opponent spells reaching the box, -shots conceded), both
   as league percentiles. Press is style (neutral), Denial is effectiveness.
-- **Reliability**: odd vs even game weeks, correlation across the 20 teams corrected to a full season
+- **Reliability**: odd vs even game weeks, correlation across the league's teams corrected to a full season
   (Spearman-Brown); reliable >= 0.7, indicative 0.5-0.7, noisy < 0.5.
 
 **Limits**

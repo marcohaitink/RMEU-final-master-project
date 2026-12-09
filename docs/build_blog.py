@@ -246,12 +246,12 @@ HEAD = """<!DOCTYPE html>
 <meta property="og:title" content="{og_title}">
 <meta property="og:description" content="{desc}">
 <meta property="og:type" content="{og_type}">
-<meta name="theme-color" content="#000000">
-<link rel="icon" href="../assets/img/crest-colour.svg" type="image/svg+xml">
+<meta name="theme-color" content="#fbf7ec">
+<link rel="icon" href="../assets/img/squadra.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/css/site.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Inter+Tight:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/site.css?v=20261209c">
 </head>
 <body>
 <header id="site-header"></header>
@@ -260,7 +260,7 @@ HEAD = """<!DOCTYPE html>
 
 FOOT = """</main>
 <footer id="site-footer"></footer>
-<script src="../assets/js/site.js"></script>
+<script src="../assets/js/site.js?v=20261209c"></script>
 <script>initShell('blog', '../');</script>
 </body>
 </html>
@@ -288,7 +288,7 @@ def render_post(p, prev_p, next_p, slugs):
         if q:
             nav.append('<a class="%s" href="%s.html"><span>%s</span><b>%s</b></a>' % (cls, q["slug"], label, esc(q["title"])))
     return "".join([
-        HEAD.format(marker=MARKER, title=attr(p["title"]) + " · Blog · Inter Decision Tool", og_title=attr(p["title"]),
+        HEAD.format(marker=MARKER, title=attr(p["title"]) + " · Blog · Squadra", og_title=attr(p["title"]),
                     desc=attr(p["summary"]), og_type="article"),
         BANNER.format(crumbs='<a href="../index.html">Home</a> / <a href="index.html">Blog</a>', badge=badge,
                       title=esc(p["title"]), sub=sub),
@@ -309,9 +309,11 @@ def render_index(posts):
                 esc(p["title"]), esc(p["summary"])) for p in posts)
         listing = '<ul class="post-list">%s</ul>' % items
     else:
-        listing = '<p class="post-empty">No posts yet.</p>'
+        listing = ('<div class="post-empty"><img src="../assets/img/squadra-mark.svg" alt=""><div><b>No posts published yet</b>'
+                   '<p>Write-ups on the method, the findings and how the tool is built will appear here. Meanwhile, '
+                   'explore <a href="../team-analysis.html">Team Analysis</a>.</p></div></div>')
     return "".join([
-        HEAD.format(marker=MARKER, title="Blog · Inter Decision Tool", og_title="Blog · Inter Decision Tool",
+        HEAD.format(marker=MARKER, title="Blog · Squadra", og_title="Blog · Squadra",
                     desc="Write-ups on the method, the findings and how the tool is built.", og_type="website"),
         BANNER.format(crumbs='<a href="../index.html">Home</a> / Blog', badge="", title="Blog",
                       sub="<span>Write-ups on the method, the findings and how the tool is built</span>"),

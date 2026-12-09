@@ -71,7 +71,7 @@ def transition_episodes(D):
     ft, box, sec_to_ft, sec_to_box), shots in the window (n_shots, xg, goals) and the outcome at 10 s (OUT_ORDER)."""
     def run():
         t, s, c = D['touches'], D['seqs'], D['carries']
-        R = s[(s.start_type == 'regain') & ~s.set_piece.fillna(False).astype(bool)]
+        R = s[(s.start_type == 'regain') & ~s.set_piece.eq(True)]
         o = t[t.own & t.seq_id.isin(R.index)]
         F = o.groupby('seq_id').head(1).set_index('seq_id').reindex(R.index)      # regaining touch
         w = o[(o.tsec - o.seq_t0) <= WINDOW_S]
@@ -120,11 +120,11 @@ def transition_episodes(D):
         ep['ft'] = ep.sec_to_ft.notna(); ep['box'] = ep.sec_to_box.notna()
         ep['state'] = gc.state_label(ep.gd)
         nxt = s[['team', 'grp', 'set_piece']].shift(-1)
-        sp_won = ((nxt.team == s.team) & (nxt.grp == s.grp) & nxt.set_piece.fillna(False).astype(bool))
+        sp_won = ((nxt.team == s.team) & (nxt.grp == s.grp) & nxt.set_piece.eq(True))
         end = R.end_type
         ep['outcome'] = np.select(
             [ep.n_shots > 0, R.dur > WINDOW_S, end.isin(['turnover', 'stop_lost']),
-             sp_won.reindex(R.index).fillna(False).astype(bool)],
+             sp_won.reindex(R.index, fill_value=False).astype(bool)],
             ['shot', 'kept (settled attack)', 'lost', 'set piece won'], 'stoppage')
         return ep[ep.x_reg.notna()]
     return _cached('episodes', D, run)
@@ -828,21 +828,32 @@ def transition_findings(ep, D, team):
     x = ep[ep.team == team]; tt = team_table(ep, D); T = tt.loc[team]; name = gc.display_name(team); F = {}
     pt = profile_table(ep, D); px, py = pt.loc[team, 'directness_pct'], pt.loc[team, 'threat_pct']
     quad = PROFILE_QUADRANTS[('t' if py >= 50 else 'b') + ('r' if px >= 50 else 'l')]
+    tag = gr.tag
     F['league'] = [
         f'{name} have {len(x)} open-play regains in {x.match_id.nunique()} matches ({T.regains_pm:.1f} per match, '
         f'{R(tt.regains_pm, team)}).',
-        f'Within 10 s: {P(T.box_pct, 1)} reach the box ({R(tt.box_pct, team)}), {P(T.out_shot_pct, 1)} end in a shot '
-        f'({R(tt.out_shot_pct, team)}); {P(T.out_kept_pct)} are still in possession after 10 s '
-        f'({R(tt.out_kept_pct, team)}).',
-        f'Transition xG {T.xg_pm:.2f} per match ({R(tt.xg_pm, team)}; league {tt.xg_pm.mean():.2f}) = '
-        f'{P(T.xg_share_pct)} of all open-play xG ({R(tt.xg_share_pct, team)}; league {P(tt.xg_share_pct.mean())}).',
+        tag(f'Within 10 s: {P(T.box_pct, 1)} reach the box ({R(tt.box_pct, team)}), {P(T.out_shot_pct, 1)} end in a '
+            f'shot ({R(tt.out_shot_pct, team)}); {P(T.out_kept_pct)} are still in possession after 10 s '
+            f'({R(tt.out_kept_pct, team)}).', tt.box_pct, team, 1),
+        tag(f'Transition xG {T.xg_pm:.2f} per match ({R(tt.xg_pm, team)}; league {tt.xg_pm.mean():.2f}) = '
+            f'{P(T.xg_share_pct)} of all open-play xG ({R(tt.xg_share_pct, team)}; league '
+            f'{P(tt.xg_share_pct.mean())}).', tt.xg_pm, team, 1),
         f'Profile map: Directness at the {gr._ord(int(round(px)))} league percentile, Threat at the '
         f'{gr._ord(int(round(py)))} - "{quad.lower()}" '
         'side of the map.',
     ]
     fu = funnel_table(ep, D); fi = fu.loc[team] / fu.mean() * 100
+    steps = [(lb if k == 'xg' else lb.lower(), fi[k]) for k, lb in FUNNEL]
+    chain = steps[1:]                                     # after the regains (the input volume)
+    above = [v >= 100 for _, v in chain]
+    turn = next((i for i in range(1, len(chain)) if above[i] != above[i - 1]), None)
+    if turn is None:
+        verdict = f' {"Above" if above[0] else "Below"} the league average at every step after the regain.'
+    else:
+        verdict = (f' {"Above" if above[0] else "Below"} the league average from {chain[0][0]} to '
+                   f'{chain[turn - 1][0]}, {"below" if above[0] else "above"} it from {chain[turn][0]}.')
     F['league'].append('From regain to goal, per match vs the league average (= 100): ' + ', '.join(
-        f'{lb if k == "xg" else lb.lower()} {fi[k]:.0f}' for k, lb in FUNNEL) + '.')
+        f'{lb} {v:.0f}' for lb, v in steps) + '.' + verdict)
     tb = type_table(ep, team)
     F['Q1'] = [
         f'Average regain height {T.regain_height:.1f} ({R(tt.regain_height, team)}; league '
@@ -857,10 +868,14 @@ def transition_findings(ep, D, team):
     ]
     fa = first_action_table(ep, team)
     st = outcome_mix(x, 'state').reindex(STATES)
+    sft = _state_text(ep, team, 'first')
     F['Q2'] = [
         f'First action progressive after {P(T.first_forward_pct)} of regains ({R(tt.first_forward_pct, team)}; '
         f'league {P(tt.first_forward_pct.mean())}): pass {P(T.first_fwd_pass_pct, 1)}, carry '
-        f'{P(T.first_fwd_carry_pct, 1)} ({R(tt.first_fwd_carry_pct, team)}).',
+        f'{P(T.first_fwd_carry_pct, 1)} ({R(tt.first_fwd_carry_pct, team)}). Not progressive (secure) '
+        f'{P(T.first_secure_pct)} (league {P(tt.first_secure_pct.mean())}), no pass or carry {P(T.first_none_pct)} '
+        f'(league {P(tt.first_none_pct.mean())}).',
+    ] + ([f'First action by game state: {sft}.'] if sft else []) + [
         'Outcome at 10 s: ' + ', '.join(f'{k} {v:.0f}%' for k, v in outcome_mix(x).items())
         + f' (lost: {R(tt.out_lost_pct, team)}).',
         'Shot rate by first action: ' + ', '.join(f'{k} {r.shot:.0f}% (n={int(r.n)})' for k, r in fa.iterrows()
@@ -869,17 +884,23 @@ def transition_findings(ep, D, team):
             f'{s} {r.shot:.0f} / {r["kept (settled attack)"]:.0f} / {r.lost:.0f}% (n={int(r.n)})'
             for s, r in st.dropna(subset=['n']).iterrows()) + '.',
     ]
+    bx_t = x.groupby('third', observed=True).box.mean() * 100
+    bx_l = ep.groupby('third', observed=True).box.mean() * 100
     F['Q3'] = [
         f'{T.gain5_m:.1f} m gained towards goal in the first 5 s ({R(tt.gain5_m, team)}; league '
         f'{tt.gain5_m.mean():.1f}).',
+        f'{SPEED_CORNERS[fn._corner(tt, team, "gain5_m", "box_pct")]}: '
         f'{P(T.ft_pct)} of regains outside the final third reach it within 10 s ({R(tt.ft_pct, team)}); '
         f'{P(T.box_pct, 1)} of all regains reach the box ({R(tt.box_pct, team)}; league {P(tt.box_pct.mean(), 1)}); '
         f'expected from the regain spots {P(T.box_exp, 1)}, so {T.box_vs_exp:+.1f} points above expected '
         f'({R(tt.box_vs_exp, team)}).',
         f'When the box is reached it takes {T.sec_to_box:.1f} s (median; league {tt.sec_to_box.mean():.1f} s).',
+        'Box reached within 10 s by regain third: ' + ', '.join(
+            f'{k} third {P(bx_t.get(k, 0))} (league {P(bx_l.get(k, 0))})' for k in ('middle', 'final')) + '.',
     ]
     ct = creation_table(D, team); sh = shooters(D, team).head(3)
     F['Q4'] = [
+        f'{VOLUME_QUALITY_CORNERS[fn._corner(tt, team, "shots_pm", "xg_per_shot")]}: '
         f'{T.shots_pm:.2f} transition shots per match ({R(tt.shots_pm, team)}), {T.xg_per_shot:.3f} xG per shot '
         f'({R(tt.xg_per_shot, team)}; league {tt.xg_per_shot.mean():.3f}), {P(T.on_target_pct)} on target '
         f'({R(tt.on_target_pct, team)}).',

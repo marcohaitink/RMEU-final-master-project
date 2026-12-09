@@ -172,11 +172,11 @@ def team_table(ep, D):
     )
     en = ep[ep.entered]
     ls = en.groupby(['team', 'entry_lane'], observed=True).size().unstack(fill_value=0)
-    ls = ls.div(ls.sum(1), axis=0) * 100
-    out['entry_left_pct'] = ls[['L half-space', 'L wing']].sum(1)
+    ls = ls.div(ls.sum(axis=1), axis=0) * 100
+    out['entry_left_pct'] = ls[['L half-space', 'L wing']].sum(axis=1)
     out['entry_centre_pct'] = ls['Centre']
-    out['entry_right_pct'] = ls[['R half-space', 'R wing']].sum(1)
-    out['entry_wing_pct'] = ls[['L wing', 'R wing']].sum(1)
+    out['entry_right_pct'] = ls[['R half-space', 'R wing']].sum(axis=1)
+    out['entry_wing_pct'] = ls[['L wing', 'R wing']].sum(axis=1)
     mt = pd.crosstab(en.team, en.outcome, normalize='index') * 100
     for k in ('short pass', 'long pass', 'carry'):
         out[f'entry_{k.split()[0]}_pct'] = mt.get(k, 0)
@@ -346,7 +346,7 @@ def fig_outcomes_league(ep, team, exclude=('back to own third',)):
     import plotly.graph_objects as go
     ex = list(exclude or ())
     m = outcome_mix(ep[~ep.outcome.isin(ex)], 'team')
-    m = m.assign(_e=m[ENTRY_ORDER].sum(1)).sort_values('_e')
+    m = m.assign(_e=m[ENTRY_ORDER].sum(axis=1)).sort_values('_e')
     lab = [f'<b>{gc.display_name(i)}</b>' if i == team else gc.display_name(i) for i in m.index]
     fig = go.Figure()
     for k in [k for k in OUT_ORDER if k not in ex]:
@@ -670,13 +670,29 @@ def progression_findings(ep, D, team):
     x = ep[ep.team == team]; tt = team_table(ep, D); name = gc.display_name(team); T = tt.loc[team]; F = {}
     pt = profile_table(ep, D); px, py = pt.loc[team, 'patience_pct'], pt.loc[team, 'penetration_pct']
     quad = PROFILE_QUADRANTS[('t' if py >= 50 else 'b') + ('r' if px >= 50 else 'l')]
+    tag = gr.tag
+    wb = wingback_receptions(D); mine = wb[wb.team == team]; wbl = []
+    for side in ('left', 'right'):
+        me, lg = mine[mine.side == side], wb[wb.side == side]
+        if len(me) >= 20:
+            wbl.append(f'{side} {P(me.carried.mean() * 100)} carries / {P((me.act == "pass forward").mean() * 100)} '
+                       f'forward passes (league {P(lg.carried.mean() * 100)} / '
+                       f'{P((lg.act == "pass forward").mean() * 100)})')
     F['league'] = [
         f'{name} have {len(x)} progression episodes in {x.match_id.nunique()} matches ({T.episodes_pm:.1f} per match, '
         f'{R(tt.episodes_pm, team)}).',
-        f'{P(T.entry_pct)} of episodes enter the final third with control ({R(tt.entry_pct, team)}); {P(T.lost_pct)} '
-        f'are lost ({R(tt.lost_pct, team)}).',
-        f'Open-play xG per 100 episodes: {T.xg_per_100:.2f} ({R(tt.xg_per_100, team)}; league average '
-        f'{tt.xg_per_100.mean():.2f}).',
+        tag(f'{P(T.entry_pct)} of episodes enter the final third with control ({R(tt.entry_pct, team)}) and the '
+            f'sequence reaches the box after {P(T.box_after_pct)} ({R(tt.box_after_pct, team)}).', tt.entry_pct, team, 1),
+        tag(f'{P(T.lost_pct)} of episodes are lost ({R(tt.lost_pct, team)}).', tt.lost_pct, team, -1),
+        tag(f'Open-play xG per 100 episodes: {T.xg_per_100:.2f} ({R(tt.xg_per_100, team)}).', tt.xg_per_100, team, 1),
+        tag(f'{T.prog_pass_pm:.1f} progressive passes per match ({R(tt.prog_pass_pm, team)}) and '
+            f'{T.prog_carry_pm:.1f} progressive carries ({R(tt.prog_carry_pm, team)}).', tt.prog_pass_pm, team, 1),
+        tag(f'After a middle-third loss the opponents reach {T.opp_xg_after_loss_pm:.2f} xG per match '
+            f'({R(tt.opp_xg_after_loss_pm, team)}).', tt.opp_xg_after_loss_pm, team, -1),
+        tag(f'{T.passes_per_episode:.1f} passes per episode ({R(tt.passes_per_episode, team)}).',
+            tt.passes_per_episode, team, 0),
+    ] + ([tag('Wing-backs after receiving in the middle third: ' + '; '.join(wbl) + '.', tt.passes_per_episode,
+              team, 0)] if wbl else []) + [
         f'Profile map: Patience at the {gr._ord(int(round(px)))} league percentile, Penetration at the '
         f'{gr._ord(int(round(py)))} - '
         f'"{quad.lower()}" side of the map.',
@@ -684,27 +700,38 @@ def progression_findings(ep, D, team):
     # Q6 passing network (middle third, XI positions as in the widget)
     nw, _, _ = network_passes(D, team)
     ab = lambda r: ROLE_ABBR.get(r, r)
-    links = nw.groupby(['playerName', 'receiver']).size().nlargest(3)
+    occ = pd.concat([nw[['role', 'playerName']].set_axis(['role', 'p'], axis=1),
+                     nw[['receiver_role', 'receiver']].set_axis(['role', 'p'], axis=1)])
+    main = occ.groupby('role').p.agg(lambda v: v.value_counts().index[0])          # most frequent player per position
+    lab = lambda r: f'{ab(r)} ({bu._surname(main.get(r, ""))})'
+    links = nw.groupby(['role', 'receiver_role']).size().nlargest(3)
     made = nw.groupby('role').size() / len(nw) * 100; got = nw.groupby('receiver_role').size() / len(nw) * 100
     inv = pass_involvement(D, team).head(3)
+    per = {}
+    for tm in tt.index:
+        p_, _, _ = network_passes(D, tm)
+        per[tm] = len(p_) / max(ep[ep.team == tm].match_id.nunique(), 1)
+    per = pd.Series(per, name='pn_passes_pm')
     F['Q6'] = [
         f'{len(nw)} completed open-play passes inside the middle third between the 11 most played positions '
-        f'({len(nw) / nw.match_id.nunique():.0f} per match).',
-        'Most frequent links: ' + ', '.join(f'{bu._surname(a)} → {bu._surname(b)} {n}' for (a, b), n in links.items())
-        + '.',
+        f'({per[team]:.0f} per match, {R(per, team)}).',
+        gr.sub_list('Most frequent links between positions:', [f'{lab(a)} → {lab(b)} {n}' for (a, b), n in links.items()]),
         'Positions making the most of these passes: ' + ', '.join(f'{ab(r)} {v:.0f}%' for r, v in made.nlargest(3).items())
         + '; receiving the most: ' + ', '.join(f'{ab(r)} {v:.0f}%' for r, v in got.nlargest(3).items()) + '.',
-        'Most involved per 90 (≥ 270 min, keeper excluded): '
-        + ', '.join(f'{p} {r.total_p90:.1f}' for p, r in inv.iterrows()) + '.',
+        gr.sub_list('Most involved per 90 (≥ 270 min, keeper excluded; passes made, received, total):',
+                    [f'{p} ({r.made_p90:.1f}, {r.received_p90:.1f}, {r.total_p90:.1f})' for p, r in inv.iterrows()]),
     ]
     # Q1 circulation and patience
     st = outcome_mix(x, 'state')
     back = lambda s: st.loc[s, 'back to own third'] if s in st.index else np.nan
     ent = lambda s: st.loc[s, ENTRY_ORDER].sum() if s in st.index else np.nan
     sk = (x.start_kind.value_counts(normalize=True) * 100).head(3)
+    t_ = D['touches']; o_ = t_[t_.own & (t_.team == team) & (t_.phase == 'progression')]
+    tl = pd.Series(gc.lane(o_.y)).value_counts(normalize=True) * 100
     F['Q1'] = [
         f'{T.touches_pm:.0f} own touches per match in middle-third episodes ({R(tt.touches_pm, team)}); '
         f'{T.passes_per_episode:.1f} passes per episode ({R(tt.passes_per_episode, team)}).',
+        'Touches by lane, left to right: ' + ', '.join(f'{ln} {P(tl.get(ln, 0))}' for ln in gc.LANES[::-1]) + '.',
         f'{P(T.back_pct)} of episodes go back to the own third ({R(tt.back_pct, team)}).',
         f'By game state, back to own third: losing {P(back("losing"))}, drawing {P(back("drawing"))}, winning '
         f'{P(back("winning"))}; final-third entries {P(ent("losing"))} / {P(ent("drawing"))} / {P(ent("winning"))}.',
@@ -733,8 +760,8 @@ def progression_findings(ep, D, team):
         f'Entries by side: left {P(T.entry_left_pct)}, centre {P(T.entry_centre_pct)}, right '
         f'{P(T.entry_right_pct)} (league averages {P(tt.entry_left_pct.mean())} / {P(tt.entry_centre_pct.mean())} / '
         f'{P(tt.entry_right_pct.mean())}).',
-        'By lane (team vs league): ' + ', '.join(f'{ln} {P(r.team_pct)} vs {P(r.league_pct)}'
-                                                 for ln, r in lane.iterrows()) + '.',
+        'By lane, left to right (team vs league): ' + ', '.join(f'{ln} {P(r.team_pct)} vs {P(r.league_pct)}'
+                                                                for ln, r in lane.iloc[::-1].iterrows()) + '.',
         f'Entry method: short pass {P(T.entry_short_pct)} ({R(tt.entry_short_pct, team)}), long pass '
         f'{P(T.entry_long_pct)} ({R(tt.entry_long_pct, team)}), carry {P(T.entry_carry_pct)} '
         f'({R(tt.entry_carry_pct, team)}).',
@@ -744,10 +771,10 @@ def progression_findings(ep, D, team):
     # Q5 progressors
     rp = role_progression(D, team).head(3); pg = progressors(D, ep, team).head(3)
     F['Q5'] = [
-        'Progressive actions from the middle third by position: '
-        + ', '.join(f'{ro} {P(r.share_pct)} ({r.main_players})' for ro, r in rp.iterrows()) + '.',
-        'Highest per 90 (≥ 270 min): ' + ', '.join(f'{p} {r.prog_p90:.1f} ({int(r.prog_pass)} passes, '
-                                                    f'{int(r.prog_carry)} carries)' for p, r in pg.iterrows()) + '.',
+        gr.sub_list('Progressive actions from the middle third by position:',
+                    [f'{ROLE_ABBR.get(ro, ro)} {P(r.share_pct)} ({r.main_players})' for ro, r in rp.iterrows()]),
+        gr.sub_list('Highest per 90 (≥ 270 min):', [f'{p} {r.prog_p90:.1f} ({int(r.prog_pass)} passes, '
+                                                     f'{int(r.prog_carry)} carries)' for p, r in pg.iterrows()]),
     ]
     return F
 

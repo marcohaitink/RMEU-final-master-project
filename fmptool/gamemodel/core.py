@@ -7,6 +7,7 @@ from __future__ import annotations
 import json, os, re
 import numpy as np, pandas as pd
 from fmptool.common import io as gm_io
+from fmptool import leagues
 
 # ---------------- parameters ----------------
 THIRD1, THIRD2 = 100 / 3, 200 / 3
@@ -189,7 +190,7 @@ def build_sequences(e):
                                nxt_team != s.team], ['shot', 'period_end', 'turnover', 'stop_lost'], 'stop_kept')
     s['dur'] = s.t1 - s.t0
     t = t.join(s[['start_type', 'set_piece', 't0']].rename(columns={'t0': 'seq_t0'}), on='seq_id')
-    t['set_piece'] = t.set_piece.fillna(False).astype(bool)
+    t['set_piece'] = t.set_piece.eq(True)                         # NaN -> False, no object downcast
     t['transition'] = (t.start_type == 'regain') & (t.tsec - t.seq_t0 <= ATT_TRANS_S)
     t['phase'] = np.select([~t.own, t.set_piece, t.transition, t.x < THIRD1, t.x < THIRD2],
                            ['opp_touch', 'set_piece', 'att_transition', 'build_up', 'progression'], 'finishing')
@@ -245,7 +246,7 @@ def fit_xg(e, big_chance=True, iters=30):
     op = s[~s.q_penalty]
     X = np.c_[np.ones(len(op)), op[feats].astype(float).values, np.log(op.dist.clip(lower=1)).values]
     y = (op.typeId == 16).astype(float).values
-    mu, sd = X.mean(0), X.std(0); mu[0], sd[0] = 0, 1; Z = (X - mu) / sd; b = np.zeros(Z.shape[1])
+    mu, sd = X.mean(axis=0), X.std(axis=0); mu[0], sd[0] = 0, 1; Z = (X - mu) / sd; b = np.zeros(Z.shape[1])
     for _ in range(iters):
         p = 1 / (1 + np.exp(-Z @ b)); W = p * (1 - p)
         b += np.linalg.solve(Z.T @ (Z * W[:, None]) + 1e-6 * np.eye(len(b)), Z.T @ (y - p))
@@ -453,12 +454,70 @@ def freeze_roles(learnt, path=None):
     return out
 
 
+# Opta formation slots (qualifier 131) are fixed per formation (qualifier 130). Rows back -> front, each row left ->
+# right, as (slot, role). Checked against the average on-ball position of every slot in the 8 leagues of 2026/27
+# (left/right order within each row, rows back -> front). These names win over the learnt ones (slot_roles), which
+# mislabelled rarely used formations, e.g. Cagliari's 4-3-2-1 (id 9) as two defensive midfielders and a left midfielder.
+_B4 = [(3, 'left-back'), (6, 'left centre-back'), (5, 'right centre-back'), (2, 'right-back')]
+_B5 = [(3, 'left wing-back'), (4, 'left centre-back'), (5, 'centre-back'), (6, 'right centre-back'), (2, 'right wing-back')]
+_B3 = [(4, 'left centre-back'), (5, 'centre-back'), (6, 'right centre-back')]
+_WB4 = [(3, 'left wing-back'), (8, 'left central midfielder'), (7, 'right central midfielder'), (2, 'right wing-back')]
+_GK = [(1, 'goalkeeper')]
+OPTA_ROWS = {
+    2: [_GK, _B4, [(11, 'left midfielder'), (8, 'left central midfielder'), (4, 'right central midfielder'),
+                   (7, 'right midfielder')], [(9, 'left striker'), (10, 'right striker')]],
+    3: [_GK, _B4, [(4, 'defensive midfielder')], [(11, 'left central midfielder'), (7, 'right central midfielder')],
+        [(8, 'attacking midfielder')], [(9, 'left striker'), (10, 'right striker')]],
+    4: [_GK, _B4, [(8, 'left central midfielder'), (4, 'defensive midfielder'), (7, 'right central midfielder')],
+        [(11, 'left winger'), (9, 'striker'), (10, 'right winger')]],
+    5: [_GK, _B4, [(11, 'left midfielder'), (8, 'left central midfielder'), (10, 'central midfielder'),
+                   (4, 'right central midfielder'), (7, 'right midfielder')], [(9, 'striker')]],
+    6: [_GK, _B4, [(11, 'left midfielder'), (8, 'left central midfielder'), (4, 'right central midfielder'),
+                   (7, 'right midfielder')], [(10, 'attacking midfielder')], [(9, 'striker')]],
+    7: [_GK, _B4, [(4, 'defensive midfielder')], [(11, 'left midfielder'), (10, 'left central midfielder'),
+                                                  (8, 'right central midfielder'), (7, 'right midfielder')], [(9, 'striker')]],
+    8: [_GK, _B4, [(4, 'left defensive midfielder'), (8, 'right defensive midfielder')],
+        [(11, 'left winger'), (10, 'attacking midfielder'), (7, 'right winger')], [(9, 'striker')]],
+    9: [_GK, _B4, [(7, 'left central midfielder'), (4, 'central midfielder'), (8, 'right central midfielder')],
+        [(11, 'left attacking midfielder'), (10, 'right attacking midfielder')], [(9, 'striker')]],
+    10: [_GK, _B5, [(11, 'left central midfielder'), (8, 'central midfielder'), (7, 'right central midfielder')],
+         [(9, 'left striker'), (10, 'right striker')]],
+    11: [_GK, _B5, [(11, 'left midfielder'), (10, 'left central midfielder'), (8, 'right central midfielder'),
+                    (7, 'right midfielder')], [(9, 'striker')]],
+    12: [_GK, _B3, [(3, 'left wing-back'), (8, 'left central midfielder'), (11, 'defensive midfielder'),
+                    (7, 'right central midfielder'), (2, 'right wing-back')], [(9, 'left striker'), (10, 'right striker')]],
+    13: [_GK, _B3, _WB4, [(11, 'left forward'), (9, 'striker'), (10, 'right forward')]],
+    15: [_GK, _B4, [(8, 'left defensive midfielder'), (4, 'right defensive midfielder')],
+         [(11, 'left attacking midfielder'), (7, 'right attacking midfielder')], [(9, 'left striker'), (10, 'right striker')]],
+    16: [_GK, _B3, [(3, 'left wing-back'), (8, 'left central midfielder'), (11, 'defensive midfielder'),
+                    (7, 'right central midfielder'), (2, 'right wing-back')], [(10, 'attacking midfielder')], [(9, 'striker')]],
+    17: [_GK, _B3, _WB4, [(11, 'left attacking midfielder'), (10, 'right attacking midfielder')], [(9, 'striker')]],
+    18: [_GK, _B3, _WB4, [(9, 'attacking midfielder')], [(11, 'left striker'), (10, 'right striker')]],
+    19: [_GK, [(6, 'left centre-back'), (4, 'centre-back'), (5, 'right centre-back')], [(8, 'defensive midfielder')],
+         [(3, 'left wing-back'), (11, 'left central midfielder'), (7, 'right central midfielder'), (2, 'right wing-back')],
+         [(10, 'left striker'), (9, 'right striker')]],
+    21: [_GK, _B4, [(4, 'defensive midfielder')], [(11, 'left midfielder'), (8, 'attacking midfielder'),
+                                                   (7, 'right midfielder')], [(10, 'left striker'), (9, 'right striker')]],
+    23: [_GK, _B4, [(11, 'left central midfielder'), (4, 'central midfielder'), (7, 'right central midfielder')],
+         [(8, 'attacking midfielder')], [(10, 'left striker'), (9, 'right striker')]],
+    24: [_GK, _B3, [(3, 'left defensive midfielder'), (2, 'right defensive midfielder')],
+         [(11, 'left midfielder'), (8, 'left attacking midfielder'), (7, 'right attacking midfielder'),
+          (10, 'right midfielder')], [(9, 'striker')]],
+    25: [_GK, _B3, [(3, 'left defensive midfielder'), (8, 'defensive midfielder'), (2, 'right defensive midfielder')],
+         [(11, 'left winger'), (7, 'attacking midfielder'), (10, 'right winger')], [(9, 'striker')]],
+}
+OPTA_ROLES = {(str(f), sl): nm for f, rows in OPTA_ROWS.items() for row in rows for sl, nm in row}
+
+
 def add_roles(e, raw):
     """Adds formation, slot and role (positional role at the time of the event) to the prepared events. Role names
-    come from the frozen list in ROLE_NAMES_FILE when present (see freeze_roles)."""
+    come from the Opta slot template (OPTA_ROWS) for known formations, otherwise from the frozen list in
+    ROLE_NAMES_FILE (see freeze_roles)."""
     fs, groups = formation_slots(raw)
     e = e.merge(fs, on='id', how='left'); e['slot'] = e.slot.fillna(0).astype(int)
-    roles = freeze_roles(slot_roles(e, groups))
+    learnt = slot_roles(e, groups)
+    roles = freeze_roles({k: v for k, v in learnt.items() if (str(k[0]), k[1]) not in OPTA_ROLES})  # template first
+    roles.update({k: OPTA_ROLES[(str(k[0]), k[1])] for k in learnt if (str(k[0]), k[1]) in OPTA_ROLES})
     e['role'] = [roles.get((f, s)) if s > 0 else None for f, s in zip(e.formation, e.slot)]
     # keeper = the goalkeeper slot (substitute keepers included); events without a slot keep prepare_events' flag
     e['is_gk'] = np.where(e.slot > 0, e.role.eq('goalkeeper'), e.is_gk)
@@ -511,7 +570,11 @@ def slot_segments(raw, roles):
 
 def build_all(season_dir):
     ev, ms = gm_io.load_season(season_dir)
-    set_season(ms.season.iloc[0], ms.competition.iloc[0])  # e.g. 'Serie A 2026/27', taken from the data in season_dir
+    try:                                                    # our league name ('La Liga', not Opta's 'Primera División')
+        lg = leagues.of_folder(season_dir); comp, league = lg.name, lg.key
+    except KeyError:
+        comp, league = ms.competition.iloc[0], None
+    set_season(ms.season.iloc[0], comp)                     # e.g. 'Serie A 2026/27'
     e = prepare_events(ev, ms); e, roles = add_roles(e, ev); t, s = build_sequences(e); c = build_carries(t)
     seg = slot_segments(ev, roles)
     names = e[['playerId', 'playerName']].dropna().drop_duplicates('playerId').set_index('playerId').playerName
@@ -528,6 +591,9 @@ def build_all(season_dir):
     )
     seg['player'] = seg.playerId.map(names); seg['team'] = seg.contestantId.map(tm)
     return dict(
+        league=league,
+        season_dir=str(season_dir),
+        season=leagues.season_key(ms.season.iloc[0]),
         e=e,
         matches=ms,
         touches=t,
@@ -538,3 +604,29 @@ def build_all(season_dir):
         roles=roles,
         segments=seg,
     )
+
+
+def data_status(D):
+    """How far the data goes, for stamps such as 'data to GW15'. round = latest game week with at least half of its
+    matches played (robust to a postponed match and to matches brought forward from later rounds, as in La Liga
+    2026/27: GW8 one short, two GW23 matches already played); ahead = played matches of later rounds; behind =
+    unplayed matches of rounds up to `round` (from _fixtures.csv in the season folder, when there). Also the
+    matches played per team (min, max): rates per match stay comparable, counts do not."""
+    M = D['matches']; n_half = (len(set(M.home) | set(M.away)) or 2) // 2
+    played = M.week.astype(int).value_counts().sort_index()
+    rnd = int(max([w for w, n in played.items() if n >= n_half / 2] or [0]))
+    ahead = [(int(r.week), r.home, r.away) for r in M.itertuples() if int(r.week) > rnd]
+    behind = []
+    fx = os.path.join(D.get('season_dir') or '', '_fixtures.csv')
+    if os.path.exists(fx):
+        f = pd.read_csv(fx)
+        behind = [(int(r.week), r.home, r.away, r.status) for r in f.itertuples()
+                  if int(r.week) <= rnd and r.status != 'Played']
+    per_team = pd.concat([M.home, M.away]).value_counts()
+    text = f'GW{rnd}'
+    if ahead or behind:
+        bits = ([f'{len(ahead)} later-round match{"es" * (len(ahead) > 1)} already played'] if ahead else []) + \
+               ([f'{len(behind)} match{"es" * (len(behind) > 1)} of GW1-{rnd} still to play'] if behind else [])
+        text += ' (' + ', '.join(bits) + ')'
+    return dict(round=rnd, n_matches=len(M), last_date=str(M.date.max())[:10], ahead=ahead, behind=behind,
+                team_matches=(int(per_team.min()), int(per_team.max())), text=text)

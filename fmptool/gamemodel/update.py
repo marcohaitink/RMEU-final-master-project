@@ -14,7 +14,7 @@ import glob, os, pickle, re, shutil
 import numpy as np, pandas as pd
 from fmptool.gamemodel import core as gc, buildup as bu
 
-RANK_MOVE = 3          # a rank move of >= 3 places (of 20) is flagged
+RANK_MOVE = 3          # a rank move of >= 3 places is flagged
 SD_MOVE = 0.5          # ... or a change of >= 0.5 league standard deviations
 PCT_MOVE = 10          # profile percentile move (0-100) flagged
 

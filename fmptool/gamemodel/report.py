@@ -228,31 +228,113 @@ def _strip_heading(text, word):
 def _details(summary, body):
     return f'<details><summary>{html.escape(summary)}</summary>{body}</details>'
 
+class Finding(str):
+    """A findings line that knows its group in League context: 'Strengths' / 'Weaknesses' (an effectiveness metric in
+    the league's top / bottom third, by the metric's direction) or 'Style & preferences' (a style metric); None =
+    overview line, shown first without a heading."""
+    group = None
+
+
+GROUPS = ('Strengths', 'Weaknesses', 'Style & preferences')
+
+
+def tag(text, series, team, direction=None):
+    """Finding `text` grouped by the metric `series` (per-team values): direction +1 higher is better, -1 lower is
+    better, 0 style (default: METRIC_DIRECTION of the series name). Effectiveness metrics outside the top / bottom
+    third stay ungrouped (overview)."""
+    f = Finding(text)
+    d = METRIC_DIRECTION.get(str(series.name), 0) if direction is None else direction
+    if not d:
+        f.group = GROUPS[2]; return f
+    s = series.dropna(); n = len(s)
+    if team not in s.index or n < 3: return f
+    better = int((s * d).rank(ascending=False, method='min')[team])       # 1 = best in the league
+    f.group = GROUPS[0] if better <= n / 3 else GROUPS[1] if better > 2 * n / 3 else None
+    return f
+
+
+def quadrant_label(vol, qual, team, words=('volume', 'quality')):
+    """'High volume, low quality' style label from two per-team Series (league median split)."""
+    hv = vol[team] >= vol.median(); hq = qual[team] >= qual.median()
+    return f'{"High" if hv else "Low"} {words[0]}, {"high" if hq else "low"} {words[1]}'
+
+
+def even_split(shares, league, tol=5.0):
+    """True when every share is within `tol` points of the league average (no clear preference)."""
+    return all(abs(float(a) - float(b)) <= tol for a, b in zip(shares, league))
+
+
+_AUTO_AVG = re.compile(r'; league avg [^;()]+(?=[^()]*\bleague\b)')
+
+
+def _clean(item):
+    """Drop the automatic league average (from _rank) where the same brackets already give one."""
+    return _AUTO_AVG.sub('', str(item))
+
+
+def _li(item):
+    """One findings line; lines after the first that start with '- ' become a nested list (player / link lists)."""
+    head, *rest = _clean(item).split('\n')
+    subs = [r.strip()[2:] for r in rest if r.strip().startswith('- ')]
+    return f'<li>{head}' + (('<ul>' + ''.join(f'<li>{x}</li>' for x in subs) + '</ul>') if subs else '') + '</li>'
+
+
+def sub_list(head, items):
+    """'head' with its items as nested bullets (rendered by _findings; plain text keeps them as '- ' lines)."""
+    return head + ''.join(f'\n- {x}' for x in items)
+
+
 def _findings(items):
-    return (
-        '<div class="findings"><ul>'
-        + ''.join(f'<li>{i}</li>' for i in items)
-        + '</ul></div>'
-    )
+    items = list(items); plain = [i for i in items if getattr(i, 'group', None) is None]
+    body = '<ul>' + ''.join(_li(i) for i in plain) + '</ul>' if plain else ''
+    for g in GROUPS:
+        grp = [i for i in items if getattr(i, 'group', None) == g]
+        if grp:
+            body += f'<div class="fgroup">{g}</div><ul>' + ''.join(_li(i) for i in grp) + '</ul>'
+    return f'<div class="findings">{body}</div>'
 
 def _summary(items, note=None):
-    """One findings box per section (no heading): the analyst notes (markdown) when given, otherwise the auto-generated
+    """One findings box per section (no heading): always the auto-generated findings. `note` is ignored since 8 Dec
+    2026 - analyst notes live in one box per part (notes/<team>.md -> write_report(notes=...)) and never replace the
     findings."""
-    if note and note.strip():
-        return f'<div class="findings">{md(note)}</div>'
     return _findings(items)
 
 def _notes(text):
     return f'<div class="notes"><div class="label">Analyst notes</div>{md(text)}</div>' if text else ''
 
+
+def _part_box(note):
+    """Analyst box at the top of a part: the note (markdown; a notes.Note or a string) with the game week it was
+    written at and any facts that no longer hold, or a visible empty box ('not written for this report')."""
+    text = getattr(note, 'text', note) or ''
+    if not text.strip():
+        return ('<div class="notes empty"><div class="label">Analyst notes</div>'
+                '<p>Not written for this report.</p></div>')
+    gw = getattr(note, 'gw', None); stale = getattr(note, 'stale', None) or []
+    meta = f'<div class="meta">Written at GW{gw}</div>' if gw else ''
+    warn = ('<div class="meta warn">Facts this note rests on have changed since: '
+            + html.escape('; '.join(stale)) + '</div>') if stale else ''
+    return f'<div class="notes"><div class="label">Analyst notes</div>{md(text)}{meta}{warn}</div>'
+
 def _ord(n):
     return f"{n}{'th' if 11 <= n % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
 
-def _rank(series, team, high='highest', low='lowest'):
-    """'3rd highest' / '2nd lowest' of a per-team Series (whichever end the team is closer to)."""
+def _avg_text(series):
+    """League average of a per-team Series, formatted like the values: '%' for *_pct, more decimals for small values."""
+    m = float(series.mean()); name = str(series.name or ''); a = abs(m)
+    if name.endswith('_pct') or name.endswith('_share'): return f'{m:.1f}%' if a < 10 else f'{m:.0f}%'
+    if 'xg' in name or 'per_shot' in name: return f'{m:.3f}' if a < 0.3 else f'{m:.2f}'
+    return f'{m:.2f}' if a < 1 else f'{m:.1f}' if a < 100 else f'{m:.0f}'
+
+
+def _rank(series, team, high='highest', low='lowest', avg=True):
+    """'3rd highest of 20; league avg 2.5' / '2nd lowest of 18; league avg 41%' of a per-team Series (whichever end
+    the team is closer to). avg=False leaves the league average out (the caller gives it in its own words; an
+    automatic one next to an explicit 'league ...' in the same brackets is dropped by _findings anyway)."""
     n = len(series); r = int(series.rank(ascending=False, method='min')[team])
     k, word = (r, high) if r <= (n + 1) / 2 else (n - r + 1, low)
-    return f'{word} of {n}' if k == 1 else f'{_ord(k)} {word} of {n}'
+    out = f'{word} of {n}' if k == 1 else f'{_ord(k)} {word} of {n}'
+    return out + (f'; league avg {_avg_text(series)}' if avg and series.name is not None else '')
 
 def _pct(v, d=0): return f'{v:.{d}f}%'
 
@@ -323,8 +405,8 @@ def find_portrait(player, team_name, assets_dir=None):
     if len(parts) >= 2 and len(parts[0]) == 1:                # 'M. Akanji': initial + surname
         ini, sur = parts[0], '-'.join(parts[1:])
         for f in files:
-            name = _slug(f).split('-fc-')[0].split('-inter-')[0]
-            if name.startswith(ini) and (name.endswith('-' + sur) or f'-{sur}-' in name + '-'):
+            name = re.split(r'-\d{4}-\d{2}-', _slug(f))[0]     # player + club part ('kevin-de-bruyne-napoli')
+            if name.startswith(ini) and f'-{sur}-' in name + '-':
                 return os.path.join(d, f)
     # fallback: the only file sharing a distinctive name part (>= 4 letters, word start) - nicknames and letters
     # the slug drops: 'Valde' -> victor-valdepenas-..., 'Rafa Obrador' -> rafel-obrador-..., 'Ł. Skorupski' ->
@@ -356,7 +438,8 @@ def _data_uri(path, max_px=240):
     try:
         from PIL import Image
         im = Image.open(path)
-        if '-portrait-' in os.path.basename(path).lower(): im = _head_crop(im)
+        base = os.path.basename(path).lower()
+        if '-portrait-' in base and '-h240-' not in base: im = _head_crop(im)   # -h240-: cropped at download
         im.thumbnail((max_px, max_px))
         buf = io.BytesIO()
         im.save(buf, format='PNG', optimize=True)
@@ -471,17 +554,32 @@ def buildup_findings(ep, D, team):
     # league context
     pt = bu.profile_table(ep, D); px, py = pt.loc[team, 'patience_pct'], pt.loc[team, 'effectiveness_pct']
     quad = bu.PROFILE_QUADRANTS[('t' if py >= 50 else 'b') + ('r' if px >= 50 else 'l')]
+    v = lambda c: tt.loc[team, c]
+    lanes = [v('exit_left_pct'), v('exit_centre_pct'), v('exit_right_pct')]
+    lg_lanes = [tt.exit_left_pct.mean(), tt.exit_centre_pct.mean(), tt.exit_right_pct.mean()]
+    side = max(zip(lanes, ('left', 'centre', 'right')))[1]
     F['league'] = [
-        f'{name} have {len(x)} build-up episodes in {x.match_id.nunique()} matches ({tt.loc[team, "episodes_pm"]:.1f} '
+        f'{name} have {len(x)} build-up episodes in {x.match_id.nunique()} matches ({v("episodes_pm"):.1f} '
         'per match, '
         f'{_rank(tt.episodes_pm, team)}; few episodes means they rarely have to restart deep, not a weakness).',
-        f'Ball leaves the own third with control in {_pct(tt.loc[team, "progress_pct"])} of episodes '
-        f'({_rank(tt.progress_pct, team)}); '
-        f'the sequence later reaches the final third in {_pct(tt.loc[team, "reach_final_third_pct"])} '
-        f'({_rank(tt.reach_final_third_pct, team)}).',
-        f'{tt.loc[team, "passes_per_episode"]:.1f} passes per episode in the own third '
-        f'({_rank(tt.passes_per_episode, team)}); '
-        f'{_pct(tt.loc[team, "went_long_pct"])} of episodes end with a long ball ({_rank(tt.went_long_pct, team)}).',
+        tag(f'Ball leaves the own third with control in {_pct(v("progress_pct"))} of episodes '
+            f'({_rank(tt.progress_pct, team)}); '
+            f'the sequence later reaches the final third in {_pct(v("reach_final_third_pct"))} '
+            f'({_rank(tt.reach_final_third_pct, team)}).', tt.progress_pct, team),
+        tag(f'Short build-up play loses the ball in {_pct(v("lost_short_pct"), 1)} of episodes '
+            f'({_rank(tt.lost_short_pct, team, "most", "fewest")}), {v("lost_short_pm"):.1f} times per match '
+            f'({_rank(tt.lost_short_pm, team, "most", "fewest")}).', tt.lost_short_pct, team),
+        tag(f'After a build-up loss the opponents reach {v("opp_xg_after_loss_pm"):.2f} xG per match '
+            f'({_rank(tt.opp_xg_after_loss_pm, team)}).', tt.opp_xg_after_loss_pm, team),
+        tag(f'{v("passes_per_episode"):.1f} passes per episode in the own third '
+            f'({_rank(tt.passes_per_episode, team)}).', tt.passes_per_episode, team),
+        tag(f'Short goal kicks {_pct(v("gk_short_pct"))} ({_rank(tt.gk_short_pct, team)}); exits by short pass or '
+            f'carry {_pct(v("short_exit_pct"))} ({_rank(tt.short_exit_pct, team)}); episodes ending with a long ball '
+            f'{_pct(v("went_long_pct"))} ({_rank(tt.went_long_pct, team)}).', tt.short_exit_pct, team),
+        tag(f'Exits left / centre / right {" / ".join(_pct(a) for a in lanes)} (league '
+            f'{" / ".join(_pct(a) for a in lg_lanes)}): '
+            + ('no clear preference between the lanes.' if even_split(lanes, lg_lanes)
+               else f'leaning to the {side}.'), tt.exit_left_pct, team),
         f'Profile map: Patience at the {px:.0f}th league percentile, Effectiveness at the {py:.0f}th - '
         f'"{quad.lower()}" side of the map.',
     ]
@@ -496,8 +594,8 @@ def buildup_findings(ep, D, team):
         f'{_pct(gk.loc[team, "long_pct"])} are flagged as long balls; {_pct(gk.loc[team, "long_completed_pct"])} of '
         'the long ones reach a teammate '
         f'({_rank(gk.long_completed_pct.dropna(), team)}).',
-        'Landing lanes: '
-        + ', '.join(f'{ln} {_pct(gl.loc[ln, "share_pct"])}' for ln in gc.LANES)
+        'Landing lanes, left to right: '
+        + ', '.join(f'{ln} {_pct(gl.loc[ln, "share_pct"])}' for ln in gc.LANES[::-1])
         + f'; most common: {top}.',
         'Taken by ' + ', '.join(f'{p} ({n})' for p, n in takers.items()) + '.',
         'Received by: '
@@ -564,7 +662,8 @@ def buildup_findings(ep, D, team):
     F['Q5'] = [
         f'{sp[team]:.1f} short-play losses per match ({_rank(sp, team, "most", "fewest")}) and {lp[team]:.1f} lost '
         f'long balls per match ({_rank(lp, team, "most", "fewest")}).',
-        f'{shots} of {len(lx)} losses were followed by an opponent shot within {bu.LOSS_WINDOW_S:.0f} s '
+        f'{shots} of {len(lx)} losses ({shots / max(len(lx), 1) * 100:.0f}%) were followed by an opponent shot '
+        f'within {bu.LOSS_WINDOW_S:.0f} s '
         f'({lx.opp_xg_after.sum():.2f} xG), {goals} by a goal.',
         f'Short-play losses mostly by {who("lost short")}; lost long balls mostly by {who("lost long")}.',
     ]
@@ -575,10 +674,19 @@ def buildup_findings(ep, D, team):
     made = pp.groupby('role').size() / len(pp) * 100
     got = pp.groupby('receiver_role').size() / len(pp) * 100
     oth = made.drop('goalkeeper', errors='ignore').nlargest(2)
+    m_ = D['matches']; per = {}
+    for tm in tt.index:
+        pp_, _, _ = bu.role_network(D, tm, gc.THIRD1)
+        per[tm] = len(pp_) / max(((m_.home == tm) | (m_.away == tm)).sum(), 1)
+    per = pd.Series(per, name='pn_passes_pm')
+    inv = bu.pass_involvement(D, team, gc.THIRD1).head(3)
     F['Q6'] = [
         f'{len(pp)} completed open-play passes inside the own third between the 11 most played positions '
-        f'({len(pp) / pp.match_id.nunique():.0f} per match).',
-        f'Most frequent links (all players): {top}.',
+        f'({per[team]:.0f} per match, {_rank(per, team)}).',
+        sub_list('Most frequent links (all players):',
+                 [f'{lab(a)} → {lab(b)} {int(r.n)}' for (a, b), r in edges.head(3).iterrows()]),
+        sub_list('Most involved outfield players (passes made, received, total per 90):',
+                 [f'{p} ({r.made_p90:.1f}, {r.received_p90:.1f}, {r.total_p90:.1f})' for p, r in inv.iterrows()]),
         f'The goalkeeper makes {made.get("goalkeeper", 0):.0f}% of these passes and receives '
         f'{got.get("goalkeeper", 0):.0f}%; the next most active passers are '
         + ' and '.join(f'{lab(k)} {v:.0f}%' for k, v in oth.items()) + '.',
@@ -815,6 +923,8 @@ BUILDUP_METHOD = """
   proxy fitted on league shots, no freeze frames).
 - **Pressure**: event data has no pressure events (limitation, solution requires tracking data); PPDA and logged duels
   near the ball are proxies.
+- **First-third exit as a proxy**: without tracking data, an exit from the own third stands in for a line-breaking
+  pass that beats the opponent's first press.
 - **Passing network**: completed open-play passes that start and end in the own third. Dot = a position (the 11 most
   played roles) at the average location of its passes and receptions, labelled with its most frequent player; arrow =
   passer → receiver with ≥ 5 passes that way, double arrow = both ways. Background shading = share of the selected
@@ -848,7 +958,10 @@ nav li.pending i{font-size:13px}
 .assess p,.assess li{text-align:justify;hyphens:auto}
 .findings{background:#eef4fc;border-left:4px solid var(--accent)}
 .notes{background:#fff8e6;border-left:4px solid #eda100}
-.findings ul{margin:4px 0;padding-left:20px}
+.notes.empty{background:var(--paper);border:1px dashed var(--line);border-left:4px solid var(--line);color:var(--muted);
+font-style:italic}.notes .meta{font-size:12px;color:var(--muted);margin-top:6px}.notes .meta.warn{color:#b3261e}
+.findings ul{margin:4px 0;padding-left:20px}.findings .fgroup{font-size:12px;font-weight:700;text-transform:uppercase;
+letter-spacing:.04em;color:var(--muted);margin:10px 0 2px}
 .label{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2)}
 .fig{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:14px 18px 8px;margin:12px 0;
   overflow-x:auto}
@@ -939,7 +1052,20 @@ XI_POSITIONS = {
     'right striker': (64, 13),
     'left striker': (36, 13),
     'striker': (50, 12),
+    'right defensive midfielder': (64, 57),
+    'left defensive midfielder': (36, 57),
+    'right attacking midfielder': (68, 30),
+    'left attacking midfielder': (32, 30),
 }
+
+
+def xi_position(role, roles):
+    """(x, y) in % of the vertical pitch for a role card; centre-backs of a back four sit closer together."""
+    x, y = XI_POSITIONS.get(role.split(' (')[0], (50, 50))
+    back_four = any(r.endswith(('right-back', 'left-back')) for r in roles) and 'centre-back' not in roles
+    if back_four and role in ('right centre-back', 'left centre-back'):
+        x = 62 if role.startswith('right') else 38
+    return x, y
 _PITCH_SVG = (
     '<svg class="pitchlines" viewBox="0 0 68 105" preserveAspectRatio="none"><g fill="none" stroke="#c3c2b7" '
     'stroke-width="0.35">'
@@ -956,13 +1082,14 @@ def lineup_section(D, team, overrides=None, n_subs=12):
     and minutes in any position. The most-used players outside the XI follow as a list without photos."""
     from fmptool.gamemodel import lineup as gl
     name = gc.display_name(team)
-    xi = gl.common_xi(D, team, overrides=overrides); subs = gl.substitutes(D, team, xi, n=n_subs)
+    fid, roles = gl.team_roles(D, team); fu = gl.formation_usage(D, team)
+    xi = gl.common_xi(D, team, roles=roles, overrides=overrides); subs = gl.substitutes(D, team, xi, n=n_subs)
     pu = gl.player_usage(D, team)          # actual league starts and minutes, whatever the position
     n_matches = D['segments'].query('team == @team').match_id.nunique()
     cards = []
     for _, r in xi.iterrows():
         if not r.player: continue
-        x, y = XI_POSITIONS.get(r.role, (50, 50)); p = find_portrait(r.player, name)
+        x, y = xi_position(r.role, roles); p = find_portrait(r.player, name)
         cards.append(
             f'<div class="xi-card" style="left:{x}%;top:{y}%"><div class="ph"><img alt="{html.escape(r.player)}" '
             f'src="{_data_uri(p) if p else _SILHOUETTE}"></div>'
@@ -990,8 +1117,8 @@ def lineup_section(D, team, overrides=None, n_subs=12):
     )
     sub_tab.index.name = 'Player'
     body = (
-        f'<div class="xi-wrap"><div class="cap">Most common XI · 3-5-2 · season starts and minutes in all '
-        f'positions ({n_matches} league matches)</div>'
+        f'<div class="xi-wrap"><div class="cap">Most common XI · {gl.formation_name(fid)} (started '
+        f'{fu.iloc[0]} of {fu.sum()}) · season starts and minutes in all positions ({n_matches} league matches)</div>'
         f'<div class="xi-pitch">{_PITCH_SVG}{"".join(cards)}</div><div class="subcap">{html.escape(note)}</div></div>'
         + _table(sub_tab, 'Main alternatives: most minutes outside the XI', digits=0)
     )
@@ -1054,10 +1181,13 @@ _COLLAPSE_JS = """
 """
 
 
-def write_report(path, team, chapters, title=None, logo=None, structure=None, front=None):
+def write_report(path, team, chapters, title=None, logo=None, structure=None, front=None, notes=None, stamp=None):
     """Write the standalone HTML report and return its path. chapters: built chapters (e.g. [buildup_chapter(...)]),
     placed into `structure` (default REPORT_STRUCTURE) by their id. front: sections shown before the outline (e.g.
-    [lineup_section(D, TEAM, ...)]). logo: image path; default = find_logo(display name) in ASSETS_DIR/logos."""
+    [lineup_section(D, TEAM, ...)]). logo: image path; default = find_logo(display name) in ASSETS_DIR/logos.
+    notes: {part id: markdown or notes.Note} - one analyst box at the top of every analysed part (an empty box when
+    there is no note). stamp: data / code stamp shown under the title (e.g. 'data to GW14 · code c60ddf2')."""
+    notes = notes or {}
     structure = structure or REPORT_STRUCTURE
     name = gc.display_name(team)
     title = title or f'{name} game model'
@@ -1073,11 +1203,13 @@ def write_report(path, team, chapters, title=None, logo=None, structure=None, fr
         sub_toc = []
         body.append(f'<section id="{pid}" class="part"><h2><span class="num">{pi}</span>{html.escape(ptitle)}</h2>')
         pch, psecs = built.get(pid), {}  # a chapter with the part's id fills the whole part (e.g. Attacking Transition)
+        if pch is not None or any(sid in built for sid, _ in subs):          # analysed part: analyst box on top
+            sub_toc.append(f'<li><a href="#{pid}-notes">Analyst notes</a></li>')
+            body.append(f'<section id="{pid}-notes">{_part_box(notes.get(pid))}</section>')
         if pch is not None:  # its sections whose id is a subsection id become x.y; the others go on top, glossary last
             psecs = {qid: content for qid, _, content in pch['sections']}
             sub_ids = {sid for sid, _ in subs}
-            top = [('assessment', 'Qualitative assessment', _assessment(pch.get('assessment')))]
-            top += [sec for sec in pch['sections'] if sec[0] not in sub_ids]
+            top = [sec for sec in pch['sections'] if sec[0] not in sub_ids]
             for qid, t, content in top:
                 sub_toc.append(f'<li><a href="#{pid}-{qid}">{html.escape(t)}</a></li>')
                 body.append(f'<section id="{pid}-{qid}"><h4>{html.escape(t)}</h4>{content}</section>')
@@ -1102,8 +1234,8 @@ def write_report(path, team, chapters, title=None, logo=None, structure=None, fr
                     'yet.</p></details></section>'
                 )
                 continue
-            # order inside a subsection: qualitative assessment (free text) -> analysis sections -> glossary
-            secs = [('assessment', 'Qualitative assessment', _assessment(ch.get('assessment')))] + list(ch['sections'])
+            # order inside a subsection: analysis sections -> glossary (analyst notes: one box per part, above)
+            secs = list(ch['sections'])
             if ch.get('intro'):
                 secs.append(
                     ('glossary', 'Glossary', f'<div class="method">{md(_strip_heading(ch["intro"], "Glossary"))}</div>')
@@ -1131,7 +1263,7 @@ def write_report(path, team, chapters, title=None, logo=None, structure=None, fr
             + (f'<ul>{"".join(sub_toc)}</ul>' if sub_toc else '')
             + '</li>'
         )
-    stamp = datetime.date.today().isoformat()
+    stamp = ' · '.join(x for x in (stamp, f'generated {datetime.date.today().isoformat()}') if x)
     lp = logo if logo is not None else find_logo(name)
     logo_html = f'<img class="logo" alt="{html.escape(name)} logo" src="{_data_uri(lp)}">' if lp else ''
     page = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -1139,7 +1271,7 @@ def write_report(path, team, chapters, title=None, logo=None, structure=None, fr
 <title>{html.escape(gc.titled(title))}</title><style>{CSS}</style></head><body><main>
 <header><div><h1>{html.escape(title)}</h1>
 <div class="sub">{html.escape(gc.SEASON_LABEL or '')} · event data (Opta via Scoresway) ·
-generated {stamp}</div></div>
+{html.escape(stamp)}</div></div>
 {logo_html}</header>
 <nav><b>Contents</b><ul class="toc">{''.join(toc)}</ul></nav>
 {''.join(body)}
@@ -1153,6 +1285,37 @@ Charts need an internet connection to load plotly.js.</footer></main></body></ht
     for t in tags[1:]:
         i = page.rfind(t)
         page = page[:i] + page[i + len(t):]
+    page = _dedupe_images(page)
     os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
     with open(path, 'w', encoding='utf-8') as f: f.write(page)
     return path
+
+
+_IMG_IN_JS = re.compile(r'"(data:image(?:\\u002f|/)[a-z+.-]+;base64,[A-Za-z0-9+/=]+)"')
+_IMG_IN_TAG = re.compile(r'<img([^>]*?) src="(data:image/[a-z+.-]+;base64,[A-Za-z0-9+/=]+)"')
+_BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
+
+
+def _dedupe_images(page, min_len=2000):
+    """Store every embedded image once. Charts repeat the club logos (20 logos x 18 charts = ~13 MB) and <img> tags
+    repeat headshots: each image used more than once goes into one JS array (__FMP_IMG) defined before the first
+    chart; inside <script> blocks (chart JSON is JS code) a use becomes the expression __FMP_IMG[i], <img> tags get
+    data-fmp-img="i" and are filled when the page loads. Images used once stay inline."""
+    def norm(u): return u.replace('\\u002f', '/')
+    scripts = re.compile(r'(<script[^>]*>)(.*?)(</script>)', re.S)
+    counts = {}
+    for sm in scripts.finditer(page):
+        for m in _IMG_IN_JS.finditer(sm.group(2)): counts[norm(m.group(1))] = counts.get(norm(m.group(1)), 0) + 1
+    for m in _IMG_IN_TAG.finditer(page): counts[m.group(2)] = counts.get(m.group(2), 0) + 1
+    shared = [u for u, n in counts.items() if n > 1 and len(u) >= min_len]
+    if not shared: return page
+    idx = {u: i for i, u in enumerate(shared)}
+    js = lambda m: f'__FMP_IMG[{idx[norm(m.group(1))]}]' if norm(m.group(1)) in idx else m.group(0)
+    page = scripts.sub(lambda sm: sm.group(1) + _IMG_IN_JS.sub(js, sm.group(2)) + sm.group(3), page)
+    page = _IMG_IN_TAG.sub(lambda m: f'<img{m.group(1)} data-fmp-img="{idx[m.group(2)]}" src="{_BLANK}"'
+                           if m.group(2) in idx else m.group(0), page)
+    reg = ('<script>var __FMP_IMG=[' + ','.join(f'"{u}"' for u in shared) + '];document.addEventListener('
+           '"DOMContentLoaded",function(){document.querySelectorAll("img[data-fmp-img]").forEach(function(i){'
+           'i.src=__FMP_IMG[+i.dataset.fmpImg];});});</script>')
+    i = page.find('<main>') + len('<main>')
+    return page[:i] + reg + page[i:]
