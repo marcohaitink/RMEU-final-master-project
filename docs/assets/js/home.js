@@ -36,11 +36,10 @@ $('pipeline-steps').innerHTML = STEPS.map((s, i) => {
 /* live numbers (Team Analysis data); falls back to the site stamp */
 const meta = (rows) => { $('hero-meta').innerHTML = rows.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join(''); };
 const live = TABS.filter(t => t.step && t.status === 'live').length, all = TABS.filter(t => t.step).length;
-meta([[SITE.dataThrough.replace('Matchweek ', 'GW'), SITE.season], [`${live} / ${all}`, 'modules live']]);
+meta([[`${live} / ${all}`, 'modules live']]);
 fetch('mop/data/index.json').then(r => r.json()).then(idx => {
   const n = idx.leagues.reduce((a, x) => a + x.n_teams, 0), home = idx.leagues.find(x => x.key === idx.home.league);
-  meta([[idx.leagues.length, 'leagues'], [n, 'clubs analysed'], [home ? home.status.split(' (')[0] : '', `${home ? home.name : ''} data`],
-    [`${live} / ${all}`, 'modules live']]);
+  meta([[idx.leagues.length, 'leagues'], [n, 'clubs analysed'], [`${live} / ${all}`, 'modules live']]);
 }).catch(() => {});
 
 /* hero drawing: a pitch in plan view under a set square, with a few passing lines */

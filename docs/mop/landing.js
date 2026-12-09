@@ -17,11 +17,11 @@ function home(L, t) {
       <div><b>${t.season.xg.toFixed(2)}</b><span>xG per match</span></div>
     </div>
     <div class="home-line"><small>Style in one line</small>${oneLine(t)}<div class="sprof">${styleProfile(t)}</div></div>
-    <p style="font-size:12.5px;color:var(--muted);margin-top:10px">Every dimension as a league percentile in five bands (very low below 20, very high from 80) · † provisional</p>`;
+    <p style="font-size:12.5px;color:var(--muted);margin-top:10px">Every dimension as a league percentile in five bands (very low below 20, very high from 80)</p>`;
   const go = [];
   if (live) go.push(`<a class="go" href="${M}${live.href}"><img src="${M}${t.logo}" alt=""><div><span class="badge live">Live</span><b>Full report</b><span>${live.note}</span></div><i>→</i></a>`);
   go.push(`<a class="go" href="${clubHref(L, t.slug)}"><img src="${M}${t.logo}" alt=""><div><b>Club page</b><span>Style, roster, matches, metrics and pitch maps</span></div><i>→</i></a>`);
-  if (next) go.push(`<a class="go" href="${M}${next.href}"><img src="${M}${next.logo}" alt=""><div><span class="badge progress">Next opponent</span><b>${next.team}</b><span>${next.note}</span></div><i>→</i></a>`);
+  if (next) go.push(`<a class="go" href="${M}${next.href}"><img src="${M}${next.logo}" alt=""><div><span class="badge progress">Next opponent</span><b>${next.team}</b><span>${(/before (.*?) \(GW(\d+), (\d{4}-\d\d-\d\d)\)/.exec(next.note) || []).slice(1).length ? (([, m, w, d]) => `GW${w} · ${m} · ${new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`)(/before (.*?) \(GW(\d+), (\d{4}-\d\d-\d\d)\)/.exec(next.note)) : next.note}</span></div><i>→</i></a>`);
   if (next) go.push(`<a class="go" href="${M}builder.html?r=${new URLSearchParams(next.href.split('?')[1]).get('r')}"><img src="${M}${next.logo}" alt=""><div><b>Tailored report</b><span>Write a game plan, pick sections and pitch diagrams, print or save as PDF</span></div><i>→</i></a>`);
   $('go-list').innerHTML = go.join('');
 }
@@ -45,7 +45,7 @@ async function boot() {
   if (L) {
     const t = await (await fetch(`${M}data/${L.key}/${L.season}/clubs/${H.slug}.json`)).json();
     home(L, t);
-    $('mop-sub').innerHTML = `<span>${IDX.leagues.length} leagues · ${IDX.leagues.reduce((s, x) => s + x.n_teams, 0)} clubs</span><span>${L.name} data to ${L.status}</span><span>${SITE.source}</span>`;
+    $('mop-sub').innerHTML = `<span>${IDX.leagues.length} leagues · ${IDX.leagues.reduce((s, x) => s + x.n_teams, 0)} clubs</span><span>Updated ${new Date(IDX.built).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>`;
   }
   if (location.hash === '#explore') $('explore').scrollIntoView();
 }

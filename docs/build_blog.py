@@ -251,7 +251,7 @@ HEAD = """<!DOCTYPE html>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Inter+Tight:wght@600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../assets/css/site.css?v=20261209c">
+<link rel="stylesheet" href="../assets/css/site.css?v=20261209e">
 </head>
 <body>
 <header id="site-header"></header>
@@ -260,7 +260,7 @@ HEAD = """<!DOCTYPE html>
 
 FOOT = """</main>
 <footer id="site-footer"></footer>
-<script src="../assets/js/site.js?v=20261209c"></script>
+<script src="../assets/js/site.js?v=20261209e"></script>
 <script>initShell('blog', '../');</script>
 </body>
 </html>

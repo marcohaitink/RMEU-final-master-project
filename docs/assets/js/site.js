@@ -50,7 +50,6 @@ function renderHeader(current) {
     <div class="bar">
       <a class="brand" href="${ROOT}index.html"><img src="${LOGO_SRC()}" alt="${SITE.title}"></a>
       <nav class="nav" aria-label="Primary">${all}</nav>
-      <div class="stamp" title="Updated ${SITE.updated}">${SITE.season} · data to ${SITE.dataThrough}</div>
       <button class="burger" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
     </div>
     <nav class="drawer" aria-label="Mobile">${`<a class="nav-link" href="${ROOT}index.html">Home</a>` + all}</nav>`;
@@ -70,7 +69,7 @@ function renderFooter() {
     <div class="wrap footer-grid">
       <div class="footer-brand"><img src="${LOGO_SRC()}" alt="${SITE.title}"><span>${SITE.tagline}. <i>Squadra</i>: Italian for both <i>team</i> and <i>set square</i>.</span></div>
       <div><h4>Sections</h4><ul>${links}</ul></div>
-      <div><h4>Data</h4><ul><li>${SITE.source}</li><li>${SITE.season}, data to ${SITE.dataThrough}</li><li>Every club is measured against its own league</li><li>No raw data files are published: the site shows derived metrics, with selected match events plotted for illustration.</li></ul></div>
+      <div><h4>Data</h4><ul><li>${SITE.source}</li><li>Season 2026/27 in progress: data updated every week</li><li>Every club is measured against its own league</li><li>No raw data files are published: the site shows derived metrics, with selected match events plotted for illustration.</li></ul></div>
     </div>
     <div class="wrap footer-legal">Club names, logos and player photos belong to their respective owners and are shown for
       non-commercial analysis only; no affiliation or endorsement is implied. Match data © Opta / Stats Perform, via
