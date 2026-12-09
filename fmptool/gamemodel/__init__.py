@@ -7,6 +7,6 @@
     finishing        1.3 Finishing (xGOT, box entries, crosses, shot creation)
     att_transition   2   Attacking Transition
     report           standalone HTML report: write_report, REPORT_STRUCTURE, note templates
-    update           weekly snapshot and change report
+    update           merge nested scraper downloads (sync_nested)
     role_names.json  role names learnt from league-average positions per (formation, slot)
 """

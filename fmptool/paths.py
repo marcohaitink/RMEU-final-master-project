@@ -18,7 +18,7 @@ ROOT = _env('FMPTOOL_ROOT', Path(__file__).resolve().parent.parent)
 DATA_ROOT = _env('FMPTOOL_DATA', ROOT / 'data' / 'scoresway_eventing_data')     # one folder per league-season
 ASSETS_DIR = _env('FMPTOOL_ASSETS', ROOT / 'assets')                            # logos/, players/<TEAM_NAME>/
 OUTPUTS = ROOT / 'outputs'
-UPDATES_DIR = OUTPUTS / 'updates'               # weekly snapshots (*.pkl) and change notes (changes_gwNN.md)
+UPDATES_DIR = OUTPUTS / 'updates'               # weekly change notes (changes_<season>_gwNN.md)
 REPORT_ARCHIVE = OUTPUTS / 'report-archive'     # previous report versions, one per game week
 PREVIEWS = OUTPUTS / 'previews'                 # single-chapter test builds from the phase notebooks
 
