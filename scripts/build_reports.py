@@ -6,6 +6,7 @@
     python scripts/build_reports.py --league serie-a --team Inter --publish      # also docs/reports/model-of-play.html
     python scripts/build_reports.py --league serie-a --team Inter --findings     # print the auto findings only
     python scripts/build_reports.py --freeze-next-opponent                       # freeze the home team's next opponent
+    python scripts/build_reports.py --next-match                                 # show it (league or European cup)
     python scripts/build_reports.py --render-frozen outputs/reports/frozen/serie-a/2026-2027/torino_before_gw15.json
 
 Reports go to outputs/reports/<league>/<season>/<club slug>.html with build_log.json beside them (a club that fails is
@@ -143,6 +144,82 @@ def next_fixture(league, team, season=None, required=True):
     return up.iloc[0]
 
 
+EURO_ABBR = {'ucl': 'UCL', 'uel': 'UEL', 'uecl': 'UECL'}
+STAGE_ABBR = {'1st Qualifying Round': 'Q1', '2nd Qualifying Round': 'Q2', '3rd Qualifying Round': 'Q3',
+              'League Stage': 'MD', 'Knockout Round Play-offs': 'KO PO', 'Play-offs': 'PO', 'Round of 16': 'R16',
+              'Quarter-finals': 'QF', 'Semi-finals': 'SF', 'Final': 'Final'}
+
+
+def _fixtures(key, season=None):
+    import pandas as pd
+    try:
+        fx = pd.read_csv(Path(leagues.season_dir(key, season)) / '_fixtures.csv', dtype={'home_id': str, 'away_id': str})
+    except FileNotFoundError:
+        return None
+    if 'stage' not in fx: fx['stage'] = None
+    return fx
+
+
+def _label(key, r, fx):
+    """'GW15' (league), 'UCL MD7' (league phase), 'UCL R16 1st leg' / 'UEL QF 2nd leg' (two-legged rounds),
+    'UCL 2nd Qualifying Round'..."""
+    import pandas as pd
+    if not leagues.is_europe(key): return f'GW{int(r["week"])}'
+    ab, st = EURO_ABBR[key], (r.get('stage') if isinstance(r.get('stage'), str) else '') or ''
+    if st == 'League Stage' and pd.notna(r.get('week')): return f'{ab} MD{int(r["week"])}'
+    lab = f'{ab} {STAGE_ABBR.get(st, st)}'.strip()
+    pair = {r['home_id'], r['away_id']}
+    legs = fx[(fx.stage == st) & fx.apply(lambda x: {x.home_id, x.away_id} == pair, axis=1)].sort_values(['date', 'time'])
+    if len(legs) == 2:
+        lab += ' 1st leg' if legs.iloc[0].match_id == r['match_id'] else ' 2nd leg'
+    return lab
+
+
+def scope_league(team_id, season=None):
+    """(league key, data name) of a club among the 150 of LEAGUES, by Opta id; (None, None) for any other club."""
+    import pandas as pd
+    for lg in leagues.LEAGUES:
+        try:
+            cl = pd.read_csv(Path(leagues.season_dir(lg.key, season)) / '_clubs.csv', dtype={'team_id': str})
+        except FileNotFoundError:
+            continue
+        hit = cl[cl.team_id == str(team_id)]
+        if len(hit):
+            fx = _fixtures(lg.key, season)          # the data name, as the event data has it (= fixtures name)
+            row = fx[fx.home_id == str(team_id)]
+            return lg.key, (row.iloc[0].home if len(row) else hit.iloc[0].team)
+    return None, None
+
+
+def next_match(team=None, league=None, season=None, today=None):
+    """The home club's next match in any competition: its league plus the European cups of the season. Returns a
+    dict (date, time, week, home, away, label, competition, comp_key, opponent, opponent_id, opp_league - None when
+    the opponent is not one of the 150 clubs) or None."""
+    import pandas as pd
+    league, team = league or HOME['league'], team or HOME['team']
+    today = today or datetime.date.today().isoformat()
+    hfx = _fixtures(league, season)
+    tid = next(iter(set(hfx[hfx.home == team].home_id)), None)
+    rows = []
+    for key in [league] + [x.key for x in leagues.EUROPE]:
+        fx = _fixtures(key, season)
+        if fx is None: continue
+        up = fx[(fx.status != 'Played') & (fx.date.astype(str).str[:10] >= today)
+                & ((fx.home_id == tid) | (fx.away_id == tid))]
+        for _, r in up.iterrows():
+            rows.append((str(r.date)[:10], str(r.time or ''), key, r, fx))
+    if not rows: return None
+    d, t, key, r, fx = sorted(rows, key=lambda x: (x[0], x[1]))[0]
+    home_side = r.home_id == tid
+    opp_id = r.away_id if home_side else r.home_id
+    opp_lg, opp = scope_league(opp_id, season)
+    name = lambda side: team if r[f'{side}_id'] == tid else (opp or r[side])
+    return dict(date=d, time=t, week=int(r.week) if pd.notna(r.week) else 0,
+                home=name('home'), away=name('away'), label=_label(key, r, fx),
+                competition=leagues.get(key).name, comp_key=key, opponent=opp or r['away' if home_side else 'home'],
+                opponent_id=opp_id, opp_league=opp_lg)
+
+
 def _parts():
     """[(part id, title, [(sub id, title)])] of the report outline - the building blocks of a tailored report."""
     return [dict(id=pid, title=t, subs=[dict(id=i, title=x) for i, x in subs]) for pid, t, subs in gr.REPORT_STRUCTURE]
@@ -156,7 +233,8 @@ def freeze(league, team, opponent, match, season=None, D=None):
     ids = sorted(M[M.date.astype(str).str[:10] < str(match['date'])[:10]].match_id)
     d = FROZEN / league / D['season']; d.mkdir(parents=True, exist_ok=True)
     label = match.get('label') or f'GW{int(match["week"])}'           # 'GW15' (league) or 'UCL MD6' (Europe)
-    stem = f'{gr._slug(gc.display_name(opponent))}_before_{gr._slug(label) if match.get("label") else "gw%02d" % int(match["week"])}'
+    league_gw = label.startswith('GW')
+    stem = f'{gr._slug(gc.display_name(opponent))}_before_{"gw%02d" % int(match["week"]) if league_gw else gr._slug(label)}'
     notes_file = OPP_NOTES / f'{stem}.md'
     title = (f'{gc.display_name(opponent)} - before {gc.display_name(match["home"])} vs '
              f'{gc.display_name(match["away"])} ({label}, {str(match["date"])[:10]})')
@@ -164,7 +242,7 @@ def freeze(league, team, opponent, match, season=None, D=None):
         notes_file.parent.mkdir(parents=True, exist_ok=True)
         notes_file.write_text(gn.template(title, [x['id'] for x in _parts()]), encoding='utf-8')
     man = dict(league=league, season=D['season'], team=opponent, name=gc.display_name(opponent), for_team=team,
-               match=dict(date=str(match['date'])[:10], week=int(match['week']), home=match['home'],
+               match=dict(date=str(match['date'])[:10], week=int(match.get('week') or 0), home=match['home'],
                           away=match['away'], label=label, competition=match.get('competition') or leagues.get(league).name),
                match_ids=ids, n_matches=len(ids), status=gc.data_status(store._sub(D, set(ids)))['text'],
                notes=str(notes_file.relative_to(paths.ROOT)), parts=_parts(),
@@ -212,10 +290,13 @@ def ensure_next_frozen(league=None, team=None, season=None, D=None, rerender=Fal
     now, before the match). An existing one is kept; rerender=True re-renders it from its manifest (e.g. after the
     match notes were written). Returns (manifest path or None, 'created' / 'kept' / 'rendered' / 'no fixture')."""
     league, team = league or HOME['league'], team or HOME['team']
-    m = next_fixture(league, team, season, required=False)
+    m = next_match(team, league, season)
     if m is None: return None, 'no fixture'
-    opp = m['away'] if m['home'] == team else m['home']
-    hits = [p for p in FROZEN.glob(f'{league}/*/*.json')
+    opp, olg = m['opponent'], m['opp_league']
+    if olg is None:                         # not one of the 150 clubs: European-matches-only light report (to come)
+        return None, f'outside scope: {opp} ({m["label"]}, {m["date"]})'
+    if olg != league: D = None              # the opponent's own league data
+    hits = [p for p in FROZEN.glob('*/*/*.json')
             if json.loads(p.read_text(encoding='utf-8'))['match']['date'] == str(m['date'])[:10]
             and json.loads(p.read_text(encoding='utf-8'))['team'] == opp]
     if hits:
@@ -233,7 +314,7 @@ def ensure_next_frozen(league=None, team=None, season=None, D=None, rerender=Fal
         if rerender or not hits[0].with_suffix('.html').exists():
             render_frozen(hits[0], D=D); return hits[0], 'rendered'
         return hits[0], 'kept'
-    return freeze(league, team, opp, m, season, D=D), 'created'
+    return freeze(olg, team, opp, m, season, D=D), 'created'
 
 
 def main():
@@ -254,7 +335,10 @@ def main():
                          '--date YYYY-MM-DD, --venue home|away (TEAM\'s side) and --label (e.g. "UCL MD6")')
     ap.add_argument('--date'); ap.add_argument('--venue', choices=['home', 'away'], default='home')
     ap.add_argument('--label', help='round label shown on the report, e.g. "UCL MD6" (default GW<week>)')
+    ap.add_argument('--next-match', action='store_true', help=f'print {HOME["name"]}\'s next match (any competition)')
     a = ap.parse_args()
+    if a.next_match:
+        print(json.dumps(next_match(season=a.season), indent=1, ensure_ascii=False)); return 0
     setup()
     if a.render_frozen: return render_frozen(a.render_frozen) and 0
     if a.freeze_opponent:

@@ -11,9 +11,23 @@ function club(){const t=DATA.teams[cur];$('club').innerHTML=`<div class="chero">
 <dl><div><dt>Data to</dt><dd title="${DATA.status}">${short(DATA.status)}</dd></div><div><dt>Rank</dt><dd>${t.rank} <span class="muted">of ${DATA.n_teams}</span></dd></div>
 <div><dt>Record (W-D-L)</dt><dd>${t.rec}</dd></div><div><dt>Goal differential</dt><dd>${t.gd>0?'+':''}${t.gd}</dd></div>
 <div><dt>Points</dt><dd>${t.pts}</dd></div><div><dt>Form</dt><dd>${form(t.form)}</dd></div>
-<div style="grid-column:1/3"><dt>Stadium</dt><dd>${t.coach.venue}</dd></div>
+${euroSide(t)}<div style="grid-column:1/3"><dt>Stadium</dt><dd>${t.coach.venue}</dd></div>
 <div style="grid-column:1/3"><dt>Style in one line</dt><dd style="font-weight:500;font-size:13px">${oneLine(t)}</dd></div></dl>`}
 const img=p=>(DATA.img[cur]||{})[p]||'';
+// ---- European cups (calendar, results and league-phase standing only: metrics stay league-only)
+const ordn=n=>n+(['th','st','nd','rd'][(n%100-20)%10]||['th','st','nd','rd'][n%100]||'th');
+const crest=(src,name)=>src?`<img src="${src}" alt="">`:`<span class="ini" title="${name}">${initials(name)}</span>`;
+const oppCell=(logo,name,href)=>`<div class="mt">${crest(logo,name)}${href?`<a href="${href}">${name}</a>`:name}</div>`;
+const euStanding=c=>c.rank?`${ordn(c.rank)} of ${c.n} · ${c.pts} pts`:`out in the ${c.out}`;
+function euroSide(t){const E=t.europe||[];if(!E.length)return '';
+ return `<div style="grid-column:1/3"><dt>Europe</dt><dd style="font-size:13px">${E.map(c=>`<b>${c.abbr}</b> <span class="muted">${euStanding(c)}</span>`).join('<br>')}</dd></div>`}
+function allMatches(t){const today=new Date().toISOString().slice(0,10);
+ const L=t.matches.map(m=>({date:m.date,time:'',label:'GW'+m.week,ha:m.ha,opp:m.opp,logo:logoOf(m.opp_logo_key),score:m.score,res:m.res}));
+ const U=t.upcoming.map(m=>({date:m.date,time:m.time,label:'GW'+m.week,ha:m.ha,opp:m.opp,logo:logoOf(m.opp_logo_key),score:'',res:''}));
+ const E=(t.europe||[]).flatMap(c=>c.matches.map(m=>({...m,logo:m.opp_logo,href:m.opp_href,comp:c.abbr})));
+ const all=[...L,...U,...E];
+ return {prev:all.filter(m=>m.score).sort((a,b)=>b.date.localeCompare(a.date))[0],
+         next:all.filter(m=>!m.score&&m.date>=today).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))[0]}}
 const initials=p=>p.replace(/\./g,'').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
 const face=p=>img(p)?`<img src="${img(p)}">`:initials(p);
 function coachCard(){const c=DATA.teams[cur].coach2,k=c.current,f=v=>v==null?'–':v;
@@ -54,15 +68,15 @@ function reportCard(t){if(!t.report)return `<p class="muted">${DATA.home?`The fu
  <a class="mc-btn" href="${t.report.href}">Open report →</a></div>`}
 function chapterLink(t,phase){if(!phase)return '';return t.report?`<a class="link" href="${t.report.href}#${phase}">Full chapter →</a>`:''}
 function pbar(lbl,p,dir){return `<div class="pbar"><span>${lbl}</span><div class="mc-bar"><i style="width:${p}%;background:${col(dir,p)}"></i><b style="left:50%"></b></div><span>${Math.round(p)}</span></div>`}
-function overview(){const t=DATA.teams[cur],s=t.season,sp=t.season_pct;const last=t.matches[0];
+function overview(){const t=DATA.teams[cur],s=t.season,sp=t.season_pct;const {prev:last,next:nx}=allMatches(t);
  const around=DATA.table.filter(r=>Math.abs(r.rank-t.rank)<=2||r.rank<=1);
  $('ov').innerHTML=`<div class="grid">
  <div class="mc-card"><h3>Model of play</h3>${t.cards.map(c=>pbar(c.dim,c.pct,['Chance creation','Box access','Ball winning','Denial'].includes(c.dim)?1:0)).join('')}
   <div class="note">League percentile per dimension · tick = league middle</div><a class="link" onclick="tab('me')" href="#">View metrics →</a></div>
- <div class="mc-card"><h3>Matches</h3><div class="note">Previous match · GW${last.week} · ${last.date}</div>
-  <div class="mt" style="margin:10px 0 14px"><img src="${t.logo}">${t.name}<span class="score">${last.ha==='H'?last.score:last.score.split('-').reverse().join('-')}</span><img src="${logoOf(last.opp_logo_key)}">${last.opp}</div>
-  ${t.upcoming.length?`<div class="note">Next match · GW${t.upcoming[0].week} · ${t.upcoming[0].date} ${t.upcoming[0].time}</div>
-  <div class="mt" style="margin:10px 0 14px"><img src="${t.logo}">${t.name}<span class="score" style="color:var(--muted)">${t.upcoming[0].ha==='H'?'vs':'@'}</span><img src="${logoOf(t.upcoming[0].opp_logo_key)}">${t.upcoming[0].opp}</div>`:''}
+ <div class="mc-card"><h3>Matches</h3>${last?`<div class="note">Previous match · ${last.label} · ${last.date}</div>
+  <div class="mt" style="margin:10px 0 14px"><img src="${t.logo}">${t.name}<span class="score">${last.score}</span>${crest(last.logo,last.opp)}${last.opp}</div>`:''}
+  ${nx?`<div class="note">Next match · ${nx.label} · ${nx.date} ${nx.time}</div>
+  <div class="mt" style="margin:10px 0 14px"><img src="${t.logo}">${t.name}<span class="score" style="color:var(--muted)">${nx.ha==='H'?'vs':'@'}</span>${crest(nx.logo,nx.opp)}${nx.opp}</div>`:''}
   <a class="link" onclick="tab('mt')" href="#">View more →</a></div>
  <div class="mc-card"><h3>Season metrics</h3>
   ${[['Goals per game','gf',1],['Goals conceded per game','ga',-1],['xG per game','xg',1],['xGA per game','xga',-1]].map(([l,k,d])=>
@@ -77,7 +91,12 @@ function tableHtml(rows){return `<table><tr><th>#</th><th>Club</th><th>MP</th><t
 function matches(){const t=DATA.teams[cur];$('mt').innerHTML=`<div class="mc-card"><h3>Matches · ${DATA.league_name} ${DATA.season_label}</h3><table><tr><th>GW</th><th>Date</th><th></th><th>Opponent</th><th>Score</th><th></th></tr>`+
  t.upcoming.slice().reverse().map(m=>`<tr class="up"><td>${m.week}</td><td>${m.date} ${m.time}</td><td>${m.ha}</td><td><div class="mt"><img src="${logoOf(m.opp_logo_key)}">${m.opp}</div></td><td>upcoming</td><td></td></tr>`).join('')+
  t.matches.map(m=>`<tr><td>${m.week}</td><td>${m.date}</td><td>${m.ha}</td><td><div class="mt"><img src="${logoOf(m.opp_logo_key)}">${m.opp}</div></td><td class="score" style="text-align:left">${m.score}</td><td><span class="f f${m.res}">${m.res}</span></td></tr>`).join('')+
- `</table><div class="note">Results from the season calendar · next 5 fixtures shown · kick-off in local time</div></div>`}
+ `</table><div class="note">Results from the season calendar · next 5 fixtures shown · kick-off in local time</div></div>`+
+ (t.europe||[]).map(c=>`<div class="mc-card" style="margin-top:14px"><h3>${c.name} ${DATA.season_label} <span class="muted" style="font-weight:500">· ${c.rank?'league phase '+euStanding(c):euStanding(c)}</span></h3>
+  <table><tr><th>Round</th><th>Date</th><th></th><th>Opponent</th><th>Score</th><th></th></tr>`+
+  c.matches.slice().reverse().map(m=>`<tr class="${m.score?'':'up'}"><td>${m.label.replace(c.abbr+' ','')}</td><td>${m.date} ${m.score?'':m.time}</td><td>${m.ha}</td><td>${oppCell(m.opp_logo,m.opp,m.opp_href)}</td>
+   ${m.score?`<td class="score" style="text-align:left">${m.score}</td>`:'<td>upcoming</td>'}<td>${m.res?`<span class="f f${m.res}">${m.res}</span>`:''}</td></tr>`).join('')+
+  `</table><div class="note">Calendar and results only: metrics and ranks on this site stay league-only · kick-off in CET</div></div>`).join('')}
 function metrics(){const t=DATA.teams[cur];
  $('me').innerHTML=`<div class="styleline" style="margin-top:0"><span>Style in one line</span>${oneLine(t)}<div class="sprof">${styleProfile(t)}</div><div class="snote">Every dimension, league percentile in 5 bands: very low &lt;20 · low · middle 40–60 · high · very high ≥80 · † provisional</div></div>`+(t.coach.changes.length?`<div class="warn" style="margin:0 0 14px">Coach change: ${t.coach.changes.map(c=>c.name+' until '+c.end).join(', ')}, then ${t.coach.name}. These numbers cover the whole season; a split by coach comes later.</div>`:'')+`<div class="mc-card stripcard"><h3>Where ${t.name} sits in the ${DATA.league_name}</h3><div id="heat"></div></div>
  `+['Attack','Defence'].map(g=>`<div class="mc-sec">Dimensions · ${g}</div><div class="grid">`+t.cards.filter(c=>c.group===g).map(c=>`<div class="mc-card"><div class="dimhead"><h4>${c.dim}${c.provisional?' <span class="prov">provisional</span>':''}</h4><span class="dimpct">${Math.round(c.pct)}<span class="note"> pct</span></span></div>`+
@@ -139,7 +158,13 @@ function banner(){const t=DATA.teams[cur];document.title=`${t.name} · Team Anal
  $('crumb-league').textContent=DATA.league_name;$('club-name').textContent=t.name;$('club-logo').src=t.logo;
  $('club-sub').innerHTML=`<span>${DATA.league_name} ${DATA.season_label}</span><span title="${DATA.status}">Data to ${short(DATA.status)}${DATA.results_to?' · results to '+DATA.results_to:''}</span><span>Rank ${t.rank} of ${DATA.n_teams}</span>`;
  mopMenu(cur===DATA.home?'home':'explore','../',IDX)}
-function table(){$('tb').innerHTML=`<div class="mc-card"><h3>${DATA.league_name} table · ${DATA.status}</h3>${tableHtml(DATA.table)}</div>`}
+function table(){const t=DATA.teams[cur],me=new Set((t.europe||[]).map(c=>c.comp));
+ $('tb').innerHTML=`<div class="mc-card"><h3>${DATA.league_name} table · ${DATA.status}</h3>${tableHtml(DATA.table)}</div>`+
+ (IDX.europe||[]).filter(c=>me.has(c.key)).map(c=>`<div class="mc-card" style="margin-top:14px"><h3>${c.name} · league phase</h3>${euroTable(c,(t.europe.find(x=>x.comp===c.key)||{}))}</div>`).join('')}
+function euroTable(c,mine){const myId=mine&&mine.rank?c.table[mine.rank-1].id:null;
+ return `<table class="eu"><tr><th>#</th><th>Club</th><th>MP</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th><th>Form</th></tr>`+
+ c.table.map(r=>`<tr class="z-${r.zone}${r.id===myId?' me':''}"><td>${r.rank}</td><td>${oppCell(r.logo,r.name,r.href)}</td><td>${r.mp}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf}</td><td>${r.ga}</td><td>${r.gd>0?'+':''}${r.gd}</td><td><b>${r.pts}</b></td><td>${form(r.form)}</td></tr>`).join('')+
+ `</table><div class="legend eu-legend">${c.zones.map(([,z,lbl])=>`<span><span class="sw z-${z}"></span>${lbl}</span>`).join('')}<span>· order: points, goal difference, goals, away goals, wins, away wins${c.phase_done?'':' · league phase in progress'}</span></div>`}
 let curTab='ov';
 function tab(id){curTab=id;document.querySelectorAll('.mc-tabs a[data-t]').forEach(a=>a.classList.toggle('on',a.dataset.t===id));
  ['ov','ro','mt','me','tb'].forEach(k=>$(k).hidden=k!==id);if(id==='me')metrics();}

@@ -113,7 +113,7 @@ def step_reports(D=None):
     if live.exists():
         paths.REPORT_ARCHIVE.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(live, paths.REPORT_ARCHIVE / f'{slug}_{m["season"]}_gw{m["round"]:02d}.html')
-    moved = br.archive_played(lg)
+    moved = br.archive_played()          # any league folder: European opponents are frozen in their own league
     if moved: print(f'frozen reports of played matches archived: {", ".join(moved)}')
     p, how = br.ensure_next_frozen(D=D, rerender=True)
     print(f'next opponent report: {how}' + (f' ({Path(p).relative_to(paths.ROOT)})' if p else ''))

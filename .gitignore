@@ -45,3 +45,6 @@ build/
 /docs/mop/logos/
 /docs/mop/reports/
 /docs/reports/
+
+# scratch left by Claude sessions (delete by hand)
+/_to_delete/

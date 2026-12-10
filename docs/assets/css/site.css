@@ -331,9 +331,19 @@ a.step:hover, .step.has-link:hover { transform: translateY(-3px); box-shadow: 0 
 .crests a:hover { border-color: var(--ink); }
 .crests .rk { font: 700 16px/1 var(--display); color: var(--muted); text-align: right; }
 .crests img { width: 38px; height: 38px; }
-.crests b { font-weight: 600; font-size: 13.5px; line-height: 1.2; display: block; }
+.crests b { font-weight: 600; font-size: 13.5px; line-height: 1.2; display: block; overflow-wrap: anywhere; }
 .crests small { color: var(--muted); font-size: 12px; }
 .crests a.home { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.crests > div { display: grid; grid-template-columns: 24px 38px minmax(0, 1fr); align-items: center; gap: 10px; padding: 10px 12px;
+  background: color-mix(in srgb, var(--card) 60%, transparent); border: 1px dashed var(--line); border-radius: var(--radius-s); color: var(--ink2); }
+.crests .ini { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #e6e1d3; color: #4b5563; font: 700 12px/1 var(--display); }
+.crests .z-r16 { box-shadow: inset 3px 0 0 #2f9e6a; } .crests .z-po { box-shadow: inset 3px 0 0 #d39b1c; }
+.crests a.home.z-r16, .crests a.home.z-po { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--accent); }
+.lg-tabs .sep { width: 1px; background: var(--line); margin: 4px 6px; }
+.lg-tabs button.eu { background: transparent; }
+.lg-tabs button.eu.on { background: var(--panel); }
+.zone-key { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 12px; }
+.zone-key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 5px; }
 @media (max-width: 960px) { .home-grid { grid-template-columns: 1fr; } .home-stats { grid-template-columns: repeat(2, 1fr); } }
 
 /* ---------- Squadra visual language (from the logo) ----------

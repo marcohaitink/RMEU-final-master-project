@@ -14,6 +14,9 @@ Writes into docs/mop/ (served by GitHub Pages with the rest of docs/):
     img/<league>/<club>/<player>.webp                 128 px headshots (assets/players, cropped 240 px files)
     reports/<league>/<season>/<club>.html             published full reports (home club, live)
     reports/frozen/<league>/<season>/<file>.html      the home club's next opponent, frozen before the match
+    data/europe/<season>/<ucl|uel|uecl>.json          European cups: league-phase table and every match (calendar
+                                                      only - metrics stay league-only); clubs of the 150 also get a
+                                                      `europe` block on their club page, index.json an `europe` list
 and updates the data stamp in docs/assets/js/site.js (SITE.dataThrough / SITE.updated).
 
 Run after `store.build_all()` and `scripts/build_reports.py` (the reports are copied, not built here). Everything a
@@ -143,7 +146,7 @@ def captions(st, t, n):
 
 
 # ------------------------------------------------------------------------------------------------ one league
-def build_league(key, season=None, images=True, log=print):
+def build_league(key, season=None, images=True, log=print, europe=None):
     S = store.load(key, season); meta = S['meta']; lg = leagues.get(key); season = meta['season']
     sd = Path(leagues.season_dir(key, season))
     out = MOP / 'data' / key / season
@@ -310,7 +313,7 @@ def build_league(key, season=None, images=True, log=print):
                                    opp=name.get(m.away if m.home == t else m.home, m.away if m.home == t else m.home),
                                    opp_logo_key=m.away if m.home == t else m.home) for m in mine_up.itertuples()],
                     x=light[t]['x'], y=light[t]['y'], coach=coach, coach2=coach2, roster=roster, players=players,
-                    maps=maps, report=reports.get(t), img=img)
+                    maps=maps, report=reports.get(t), img=img, europe=(europe or {}).get(str(id_of[t]), []))
         size += dump(out / 'clubs' / f'{s}.json', club)
         size += dump(out / 'clubs' / f'{s}.fine.json', {k: quant(M[f'fine/{k}/{t}']) for k in ZONED})
     reps = ', '.join(f"{name[t]} ({v['kind']})" for t, v in reports.items()) or 'none'
@@ -320,6 +323,105 @@ def build_league(key, season=None, images=True, log=print):
                 reports=[dict(team=name[t], slug=slug[t], logo=logo[t], **v) for t, v in reports.items()],
                 clubs=[dict(name=x['name'], slug=light[x['key']]['slug'], logo=light[x['key']]['logo'],
                             rank=x['rank'], pts=x['pts']) for x in table])
+
+
+# ------------------------------------------------------------------------------------------------ European cups
+EURO_TZ = 'Europe/Paris'                 # UEFA kick-offs are shown in CET/CEST
+ZONES = [(8, 'r16', 'Round of 16'), (24, 'po', 'Knockout play-offs'), (99, 'out', 'Eliminated')]
+
+
+def scope_clubs():
+    """{Opta id: league, season, slug, name, logo, href} for the clubs of the 150 (store meta + logos on the site)."""
+    out = {}
+    for lg in leagues.LEAGUES:
+        for mf in sorted((paths.OUTPUTS / 'store' / lg.key).glob('*/meta.json'))[-1:]:
+            meta = json.loads(mf.read_text(encoding='utf-8'))
+            for x in meta['teams']:
+                nm = DISPLAY.get(x['team'], x['name']); sl = gr._slug(nm)
+                lf = next(iter(sorted((MOP / 'logos').glob(f'{sl}.*'))), None)
+                out[str(x['id'])] = dict(league=lg.key, season=meta['season'], slug=sl, name=nm, team=x['team'],
+                                         logo=f'logos/{lf.name}' if lf else '',
+                                         href=f"club.html#{lg.key}/{meta['season']}/{sl}")
+    return out
+
+
+def europe_data(season=None):
+    """Every European cup of the season on disk: league-phase table (UEFA order: points, goal difference, goals,
+    away goals, wins, away wins) and all matches with round labels; plus {Opta id: [club blocks]} for the 150."""
+    sys.path.insert(0, str(ROOT / 'scripts')); import build_reports as br
+    scope = scope_clubs(); comps, by_club = [], {}
+    for lg in leagues.EUROPE:
+        try:
+            sd = Path(leagues.season_dir(lg.key, season))
+        except FileNotFoundError:
+            continue
+        fx = br._fixtures(lg.key, sd.name.split('_')[1])
+        ko = pd.to_datetime(fx.date.astype(str) + ' ' + fx.time.fillna('00:00:00').astype(str).str.rstrip('Z'),
+                            utc=True, errors='coerce').dt.tz_convert(EURO_TZ)
+        fx = fx.assign(ldate=ko.dt.strftime('%Y-%m-%d').values, ltime=ko.dt.strftime('%H:%M').values)
+        nm = lambda i, n: scope[i]['name'] if i in scope else n
+        played = lambda r: r.status == 'Played' and pd.notna(r.home_ft)
+        # league-phase table
+        T = {}
+        ls = fx[fx.stage == 'League Stage'].sort_values(['date', 'time'])
+        for r in ls.itertuples():
+            for side, i, n in (('h', r.home_id, r.home), ('a', r.away_id, r.away)):
+                T.setdefault(i, dict(id=i, name=nm(i, n), mp=0, w=0, d=0, l=0, gf=0, ga=0, agf=0, aw=0, form=[]))
+            if not played(r): continue
+            hg, ag = int(r.home_ft), int(r.away_ft)
+            for i, gf, ga, away in ((r.home_id, hg, ag, 0), (r.away_id, ag, hg, 1)):
+                t = T[i]; res = 'W' if gf > ga else 'D' if gf == ga else 'L'
+                t['mp'] += 1; t['gf'] += gf; t['ga'] += ga; t[res.lower()] += 1; t['form'].append(res)
+                if away: t['agf'] += gf; t['aw'] += res == 'W'
+        for t in T.values(): t['pts'] = 3 * t['w'] + t['d']; t['gd'] = t['gf'] - t['ga']
+        table = sorted(T.values(), key=lambda t: (-t['pts'], -t['gd'], -t['gf'], -t['agf'], -t['w'], -t['aw'], t['name']))
+        for k, t in enumerate(table, 1):
+            t.update(rank=k, zone=next(z for lim, z, _ in ZONES if k <= lim), form=t['form'][-5:],
+                     logo=scope[t['id']]['logo'] if t['id'] in scope else '',
+                     href=scope[t['id']]['href'] if t['id'] in scope else '')
+            for x in ('agf', 'aw'): t.pop(x)
+        # matches
+        ms = []
+        for _, r in fx.sort_values(['date', 'time']).iterrows():
+            ms.append(dict(id=r.match_id, date=r.ldate, time=r.ltime, label=br._label(lg.key, r, fx),
+                           stage=r.stage if isinstance(r.stage, str) else '',
+                           home=nm(r.home_id, r.home), away=nm(r.away_id, r.away), home_id=r.home_id, away_id=r.away_id,
+                           score=f'{int(r.home_ft)}-{int(r.away_ft)}' if played(r) else ''))
+        ab = br.EURO_ABBR[lg.key]; rk = {t['id']: t for t in table}
+        comps.append(dict(key=lg.key, name=lg.name, abbr=ab, season=sd.name.split('_')[1], n_played=sum(bool(m['score']) for m in ms),
+                          phase_done=bool(len(ls)) and all(ls.status == 'Played'), zones=[[l, z, t] for l, z, t in ZONES],
+                          table=table, matches=ms))
+        for i in set(fx.home_id) | set(fx.away_id):
+            if i not in scope: continue
+            mine = []
+            for m in ms:
+                if i not in (m['home_id'], m['away_id']): continue
+                h = m['home_id'] == i; o = m['away_id'] if h else m['home_id']
+                sc = m['score'].split('-') if m['score'] else None
+                gf, ga = (sc if h else sc[::-1]) if sc else (None, None)
+                mine.append(dict(date=m['date'], time=m['time'], label=m['label'], stage=m['stage'], ha='H' if h else 'A',
+                                 opp=m['away'] if h else m['home'], opp_logo=scope[o]['logo'] if o in scope else '',
+                                 opp_href=scope[o]['href'] if o in scope else '',
+                                 score=f'{gf}-{ga}' if sc else '',
+                                 res=('W' if int(gf) > int(ga) else 'D' if gf == ga else 'L') if sc else ''))
+            t = rk.get(i)
+            by_club.setdefault(i, []).append(dict(comp=lg.key, name=lg.name, abbr=ab, matches=mine,
+                                                  rank=t['rank'] if t else None, n=len(table), pts=t['pts'] if t else None,
+                                                  zone=t['zone'] if t else None,
+                                                  out=None if t else re.sub(r' (1st|2nd) leg$', '', next((m['label'] for m in reversed(mine)), ''))))
+    return comps, by_club
+
+
+def build_europe(season=None):
+    """Write data/europe/<season>/<comp>.json; returns (index entries, {Opta id: club blocks})."""
+    comps, by_club = europe_data(season); idx = []
+    for c in comps:
+        dump(MOP / 'data' / 'europe' / c['season'] / f"{c['key']}.json", c)
+        idx.append(dict({k: c[k] for k in ('key', 'name', 'abbr', 'season', 'n_played', 'phase_done', 'zones')},
+                        table=[{k: t[k] for k in ('id', 'rank', 'name', 'logo', 'href', 'mp', 'w', 'd', 'l', 'gf', 'ga',
+                                                   'gd', 'pts', 'form', 'zone')} for t in c['table']]))
+        print(f"[{c['key']}] {c['name']}: {c['n_played']} matches played, {len(c['table'])} clubs in the league phase")
+    return idx, by_club
 
 
 def upcoming_frozen():
@@ -356,14 +458,15 @@ def build(keys=None, season=None, images=True):
     idx_path = MOP / 'data' / 'index.json'
     idx = json.loads(idx_path.read_text(encoding='utf-8')) if idx_path.exists() else {'leagues': []}
     have = {x['key']: x for x in idx['leagues']}; done = {}
+    eu_idx, eu_clubs = build_europe(season)
     for key in keys or [x.key for x in leagues.LEAGUES]:
         try:
-            have[key] = done[key] = build_league(key, season, images=images)
+            have[key] = done[key] = build_league(key, season, images=images, europe=eu_clubs)
         except FileNotFoundError as ex:
             print(f'[{key}] skipped: {ex}')
     order = [x.key for x in leagues.LEAGUES]
     idx = dict(built=datetime.datetime.now().isoformat(timespec='seconds'), home=dict(HOME, name='Inter Milan',
-               slug='inter-milan'), leagues=sorted(have.values(), key=lambda x: order.index(x['key'])))
+               slug='inter-milan'), leagues=sorted(have.values(), key=lambda x: order.index(x['key'])), europe=eu_idx)
     # every upcoming frozen opponent report is listed with the home league (menu, builder), soonest first
     home = next((x for x in idx['leagues'] if x['key'] == HOME['league']), None)
     if home is not None:
@@ -371,7 +474,8 @@ def build(keys=None, season=None, images=True):
         for x in idx['leagues']:
             fz += [r for r in x.get('reports', []) if r.get('kind') == 'frozen']
         home['reports'] = [r for r in home.get('reports', []) if r.get('kind') != 'frozen'] + \
-            sorted({r['href']: r for r in fz}.values(), key=lambda r: r.get('date', ''))
+            sorted({r['href']: r for r in fz if r.get('date', '') >= datetime.date.today().isoformat()}.values(),
+                   key=lambda r: r.get('date', ''))                  # played matches drop out
     dump(idx_path, idx)
     if HOME['league'] in have: stamp_site(have[HOME['league']])
     tot = sum(f.stat().st_size for f in MOP.rglob('*') if f.is_file())

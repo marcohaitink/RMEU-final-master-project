@@ -36,3 +36,12 @@
 #mopc .seg { border-radius: 999px; } #mopc .seg button.on { background: #182231; }
 #mopc .styleline { border-radius: 16px; }
 #mopc { padding-top: 20px; }
+
+/* European cups: crest fallback, league-phase zones */
+#mopc .ini,.crests .ini{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#e6e1d3;color:#4b5563;font:700 8.5px/1 var(--display,inherit);flex:none}
+#mopc .mt a{color:inherit;text-decoration:none;border-bottom:1px dotted var(--muted)}#mopc .mt a:hover{color:var(--accent)}
+#mopc table.eu td:first-child{border-left:3px solid transparent;padding-left:8px}
+#mopc table.eu tr.z-r16 td:first-child,#mopc .sw.z-r16,.crests a.z-r16 .rk::after{border-color:#2f9e6a}
+#mopc table.eu tr.z-po td:first-child{border-color:#d39b1c}#mopc table.eu tr.z-out td:first-child{border-color:#d8d2c2}
+#mopc .sw.z-r16{background:#2f9e6a}#mopc .sw.z-po{background:#d39b1c}#mopc .sw.z-out{background:#d8d2c2}
+#mopc .eu-legend{flex-wrap:wrap}
