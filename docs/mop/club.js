@@ -42,6 +42,7 @@ function coachCard(){const c=DATA.teams[cur].coach2,k=c.current,f=v=>v==null?'�
 const RB=v=>v==null?'':`<span class="rb ${v<6?'rb1':v<6.5?'rb2':v<7?'rb3':v<8?'rb4':'rb5'}">${Number(v).toFixed(1)}</span>`;
 const pslug=s=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x00-\x7f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 function plink(t,name,inner){return t.ratings&&t.ratings.players[name]?`<a class="plink" href="player.html#${DATA.league}/${DATA.season}/${t.slug}/${pslug(name)}">${inner||name}</a>`:(inner||name)}
+function xiRate(t,name){const R=t.ratings&&t.ratings.players[name];return R&&R.avg?`<span class="xir" title="average match rating this season (${R.apps} rated matches)">${RB(R.avg)}</span>`:''}
 function rcell(t,name){const R=t.ratings&&t.ratings.players[name];if(!R||!R.ranked)return '<span class="muted">–</span>';
  const tip=`Season rating ${R.rating} · ${R.pct!=null?ordn(R.pct)+' percentile of '+R.pool+' '+DATA.league_name+' '+R.role+' regulars':'no percentile yet'} · reliability ${R.rel} · average match rating ${R.avg}`;
  return `<span title="${tip}">${RB(R.rating)}${R.pct!=null?`<span class="rpct">${ordn(R.pct)} · ${R.role}</span>`:''}</span>`}
@@ -56,7 +57,7 @@ function roster(){const t=DATA.teams[cur],R=t.roster;
   <rect x="20" y="1" width="40" height="15"/><rect x="30.5" y="1" width="19" height="5.5"/><path d="M32 16 A10 10 0 0 0 48 16"/>
   <rect x="20" y="84" width="40" height="15"/><rect x="30.5" y="93.5" width="19" height="5.5"/><path d="M32 84 A10 10 0 0 1 48 84"/></svg>`;
 $('ro').innerHTML=`<div class="pitchwrap"><div class="mc-card"><h3>Most used XI · ${R.formation}</h3>
-  <div class="pitch">${lines}${R.xi.map(p=>`<div class="pp" style="left:${p.x}%;top:${p.y}%"><div class="ph">${face(p.player)}</div><b>${p.player}</b><span class="tag">${p.role}</span> ${p.min}'</div>`).join('')}</div>
+  <div class="pitch">${lines}${R.xi.map(p=>`<div class="pp" style="left:${p.x}%;top:${p.y}%">${plink(t,p.player,`<div class="ph">${face(p.player)}</div>`)}${xiRate(t,p.player)}<b>${plink(t,p.player)}</b><span class="tag">${p.role}</span> ${p.min}'</div>`).join('')}</div>
   <div class="note" style="margin-top:8px">Attacking upwards · ${R.rule.toLowerCase()} (formation roles of the ${R.formation})</div></div>
  <div><div class="mc-card"><h3>Formations</h3><div style="font-size:28px;font-weight:700">${R.formation} <span class="muted" style="font-size:14px">${R.share}% of ${R.n} starts</span></div>
   <div class="chips">${R.others.map(([f,n])=>`<span>${f} · ${n}</span>`).join('')}</div><div class="note" style="margin-top:6px">Starting formation per match (Opta set-up event)</div></div>
