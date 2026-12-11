@@ -1,0 +1,93 @@
+/* Squadra · player page. Data from scripts/build_site.py (docs/mop/data/<league>/<season>/clubs/<club>.{json,
+   ratings.json,players.json}). Route: player.html#<league>/<season>/<club>/<player>. Ratings and stats are league-only;
+   European matches are listed with minutes only. Pitch helpers (PG, SX, SY, BLUE) come from maps.js. */
+const $=id=>document.getElementById(id);
+let L=null,C=null,RT=null,P=null,PR=null,BASE='';
+const RB=(v,big)=>v==null?'<span class="muted">–</span>':`<span class="rb ${big?'rbig ':''}${v<6?'rb1':v<6.5?'rb2':v<7?'rb3':v<8?'rb4':'rb5'}">${Number(v).toFixed(big?2:1)}</span>`;
+const RCOL=v=>v<6?'#d9534f':v<6.5?'#e8853a':v<7?'#d39b1c':v<8?'#2f9e6a':'#2a5ca8';
+const ordn=n=>n+(n%100>10&&n%100<14?'th':['th','st','nd','rd'][n%10]||'th');
+const slug=s=>s.normalize('NFKD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const age=d=>{if(!d)return null;const b=new Date(d),n=new Date();let a=n.getFullYear()-b.getFullYear();if(n<new Date(n.getFullYear(),b.getMonth(),b.getDate()))a--;return a};
+const pctCol=p=>p==null?'#c9ccd2':p>=80?'#2f9e6a':p>=60?'#7cb98f':p>=40?'#b9bcc4':p>=20?'#e3a08c':'#d9534f';
+const fmtN=(v,k)=>v==null?'–':k==='pct'?v.toFixed(0)+'%':Math.abs(v)>=10?v.toFixed(0):Math.abs(v)>=1?v.toFixed(1):v.toFixed(2);
+async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error(u+' '+r.status);return r.json()}
+
+function route(){const [lg,se,cl,pl]=location.hash.slice(1).split('/');return {lg,se,cl,pl}}
+async function boot(){const {lg,se,cl,pl}=route();BASE=`data/${lg}/${se}/`;
+ L=await getJSON(BASE+'league.json');const key=Object.keys(L.teams).find(k=>L.teams[k].slug===cl);
+ C=Object.assign({key},L.teams[key],await getJSON(BASE+`clubs/${cl}.json`));
+ RT=await getJSON(BASE+`clubs/${cl}.ratings.json`).catch(()=>null);PR=await getJSON(BASE+`clubs/${cl}.players.json`);
+ const name=Object.keys(PR).find(n=>PR[n].slug===pl);if(!name){$('pl-name').textContent='Player not found';return}
+ P=PR[name];P.r=RT&&RT.players[name];render()}
+
+function header(){const b=P.bio||{},a=age(b.birth_date);document.title=`${P.name} · ${C.name} · Squadra`;
+ if(C.col)document.documentElement.style.setProperty('--club',C.col);
+ $('crumb-club').textContent=C.name;$('crumb-club').href=`club.html#${route().lg}/${route().se}/${C.slug}`;
+ const im=(C.img||{})[P.name];$('pl-face').innerHTML=im?`<img src="${im}" alt="">`:`<span>${P.name.split(' ').pop()[0]}</span>`;
+ $('pl-name').textContent=P.name;
+ $('pl-sub').innerHTML=`<img class="pl-logo" src="${C.logo}" alt=""> ${C.name} · ${L.league_name} ${L.season_label} · <span class="tag">${P.role}</span>`+
+  (b.shirt?` · #${Math.round(b.shirt)}`:'')+(a?` · ${a} years`:'');
+ const R=P.r;$('pcard').innerHTML=`<div class="pc-rate"><div class="note">Season rating</div>${R&&R.ranked?RB(R.rating,1):'<span class="muted">–</span>'}
+  ${R&&R.pct!=null&&R.ranked?`<div class="pc-pct">${ordn(R.pct)} percentile · ${L.league_name} ${R.role} regulars (${R.pool})</div>`:'<div class="note">Rated from 270 minutes</div>'}</div>
+  <dl><div><dt>Average match rating</dt><dd>${R&&R.avg?R.avg.toFixed(2):'–'}</dd></div><div><dt>Last 5 average</dt><dd>${R&&R.roll5?R.roll5.toFixed(2):'–'}</dd></div>
+  <div><dt>Reliability</dt><dd title="share of the season value that is signal, not noise (grows with minutes)">${R?Math.round(100*R.rel)+'%':'–'}</dd></div>
+  <div><dt>Minutes</dt><dd>${P.usage.min} <span class="muted">${P.usage.share}% of team</span></dd></div>
+  <div><dt>Apps / starts</dt><dd>${P.usage.apps} / ${P.usage.starts}</dd></div></dl>`;
+ const pos=P.positions.slice(0,4).map(([r,m])=>`<span>${r} · ${m}'</span>`).join('');
+ $('pbio').innerHTML=`<h2>Profile</h2><div class="kv">`+[['Age',a?`<span title="born ${b.birth_date}">${a}</span>`:null],['Born',b.birth_date],['Nationality',b.nationality],['Height',b.height?Math.round(b.height)+' cm':null],
+  ['Foot',b.foot],['Shirt',b.shirt?'#'+Math.round(b.shirt):null],['Position (Opta)',b.position]].map(([k,v])=>`<div><dt>${k}</dt><dd>${v??'–'}</dd></div>`).join('')+
+  `</div><div class="prev"><b>Positions played</b> (formation roles, minutes)<div class="chips">${pos||'–'}</div></div>`}
+
+function trend(){const M=P.league_matches.filter(m=>m[4]!=null);if(!M.length)return '<div class="note">No rated matches yet.</div>';
+ const W=640,H=170,pad=26,bw=Math.min(26,(W-pad*2)/M.length-4),y=v=>H-18-(v-3)/7*(H-32);
+ const roll=M.map((m,i)=>{const s=M.slice(Math.max(0,i-4),i+1);return s.reduce((a,x)=>a+x[4],0)/s.length});
+ const xs=M.map((m,i)=>pad+(i+.5)*(W-pad*2)/M.length);
+ let g=`<svg viewBox="0 0 ${W} ${H}" class="trend">`+[6,7,8].map(v=>`<line x1="${pad}" x2="${W-pad}" y1="${y(v)}" y2="${y(v)}" stroke="#e7e3d6"/><text x="4" y="${y(v)+4}" class="ax">${v}</text>`).join('');
+ g+=M.map((m,i)=>`<g><title>${m[0]} · ${m[2]}' · rating ${m[4]}</title><rect x="${xs[i]-bw/2}" y="${y(m[4])}" width="${bw}" height="${H-18-y(m[4])}" rx="3" fill="${RCOL(m[4])}" opacity="${m[3]?1:.55}"/>
+  <text x="${xs[i]}" y="${y(m[4])-4}" class="bv">${m[4].toFixed(1)}</text><text x="${xs[i]}" y="${H-4}" class="ax" text-anchor="middle">${m[0].slice(5)}</text></g>`).join('');
+ g+=`<polyline points="${roll.map((v,i)=>xs[i]+','+y(v)).join(' ')}" fill="none" stroke="#182231" stroke-width="2"/>`;
+ return g+`</svg><div class="note">League matches · bar = match rating (faded = came off the bench) · line = 5-match rolling average</div>`}
+
+function last5(){const M=P.league_matches.filter(m=>m[4]!=null).slice(-5).reverse();const byD=Object.fromEntries(C.matches.map(m=>[m.date,m]));
+ return '<table>'+M.map(m=>{const c=byD[m[0]]||{};return `<tr><td class="muted">${m[0]}</td><td>${c.ha||''}</td><td>${c.opp||''}</td><td class="score">${c.score||''}</td><td class="muted">${m[2]}'</td><td>${RB(m[4])}</td></tr>`}).join('')+'</table>'}
+
+function cats(){if(!P.cats||!P.cats.length)return '';
+ return P.cats.map(([lab,v,p])=>`<div class="pbar"><span>${lab}</span><div class="mc-bar"><i style="width:${p??0}%;background:${pctCol(p)}"></i></div><span class="pv">${p==null?'–':ordn(p)}</span></div>`).join('')+
+  `<div class="note">Value per 90 in each rating category, percentile among ${L.league_name} ${P.role} regulars</div>`}
+
+function overview(){$('ov').innerHTML=`<div class="grid2"><div class="mc-card"><h3>Last 5 league matches${P.r&&P.r.roll5?` <span class="muted">· average ${P.r.roll5.toFixed(2)}</span>`:''}</h3>${last5()}</div>
+ <div class="mc-card"><h3>Rating categories</h3>${cats()}</div></div><div class="mc-card" style="margin-top:14px"><h3>Season trend · ${L.league_name}</h3>${trend()}</div>`}
+
+function statsTable(){const G={};for(const s of P.stats)(G[s[0]]=G[s[0]]||[]).push(s);
+ return Object.entries(G).map(([g,rows])=>`<div class="mc-card"><h3>${g}</h3><table><tr><th>Stat</th><th>Per 90</th><th>Total</th><th style="width:38%">vs ${P.role} regulars</th></tr>`+
+  rows.map(([_,lab,k,low,tot,p90,p])=>`<tr><td>${lab}${low?' <span class="muted" title="lower is better; the percentile is turned so higher = better">↓</span>':''}</td><td>${k==='pct'?'':fmtN(p90)}</td><td>${k==='n'&&tot!=null?Math.round(tot):fmtN(tot,k)}</td>
+   <td><div class="pbar" style="margin:0"><div class="mc-bar"><i style="width:${p??0}%;background:${pctCol(p)}"></i></div><span class="pv">${p==null?'–':ordn(p)}</span></div></td></tr>`).join('')+'</table></div>').join('')}
+
+function pitch(inner,title,note){return `<div class="mc-card map"><h4>${title}</h4><svg viewBox="-1 -1 70 107" class="ppitch"><rect x="-1" y="-1" width="70" height="107" fill="var(--pitch,#eef2ea)"/>${inner}${LINES}</svg><div class="cap">${note}</div></div>`}
+function heat(){const m=P.maps||{};if(!m.grid)return pitch('','Touches','No touches.');const G=m.grid,ny=G.length,nx=G[0].length,mx=Math.max(...G.flat())||1;let o='';
+ for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const v=G[j][i]/mx;if(v<.04)continue;const x0=i*100/nx,y0=j*100/ny;
+  o+=`<rect x="${SX(y0+100/ny).toFixed(2)}" y="${SY(x0+100/nx).toFixed(2)}" width="${(68/ny+.05).toFixed(2)}" height="${(105/nx+.05).toFixed(2)}" fill="${BLUE(Math.pow(v,.7))}"/>`}
+ return pitch(o,'Touches',`${m.n} on-ball actions · attacking upwards`)}
+function shotmap(){const S=(P.maps||{}).shots||[];const c={goal:'#2f9e6a',saved:'#2a5ca8',off:'#b9bcc4',blocked:'#e8853a',og:'#999'};
+ const o=S.map(([x,y,xg,out,pen])=>`<circle cx="${SX(y)}" cy="${SY(x)}" r="${(1+Math.sqrt(xg)*4).toFixed(2)}" fill="${c[out]}" fill-opacity=".8" stroke="#fff" stroke-width=".3"><title>${out}${pen?' (penalty)':''} · xG ${xg}</title></circle>`).join('');
+ const n=k=>S.filter(s=>s[3]===k).length;
+ return pitch(o,'Shots',S.length?`${S.length} shots · <span style="color:${c.goal}">●</span> goal ${n('goal')} · <span style="color:${c.saved}">●</span> saved ${n('saved')} · <span style="color:${c.blocked}">●</span> blocked ${n('blocked')} · ● off ${n('off')} · size = xG`:'No shots.')}
+function chances(){const K=(P.maps||{}).key_passes||[];
+ const o=K.map(([x0,y0,x1,y1,a])=>`<line x1="${SX(y0)}" y1="${SY(x0)}" x2="${SX(y1)}" y2="${SY(x1)}" stroke="${a?'#2f9e6a':'#2a5ca8'}" stroke-width="${a?1:.6}" opacity=".85"/><circle cx="${SX(y1)}" cy="${SY(x1)}" r=".9" fill="${a?'#2f9e6a':'#2a5ca8'}"/>`).join('');
+ return pitch(o,'Chances created',K.length?`${K.length} key passes, ${K.filter(k=>k[4]).length} assists (green) · line from pass to receiver`:'No key passes.')}
+function season(){$('se').innerHTML=`<div class="maps3">${heat()}${P.role==='GK'?'':shotmap()+chances()}</div><div class="grid2 stats">${statsTable()}</div>
+ <div class="note" style="margin-top:8px">${L.league_name} only · percentile among ${L.league_name} ${P.role} regulars (same pool as the ratings), higher = better · xG and xA from Squadra's own model (no freeze frames)</div>`}
+
+function matches(){const byD=Object.fromEntries(C.matches.map(m=>[m.date,m]));const lm=Object.fromEntries(P.league_matches.map(m=>[m[0],m]));
+ const rows=C.matches.map(c=>({date:c.date,comp:L.league_name,c,m:lm[c.date]}));
+ for(const e of P.europe_matches)rows.push({date:e[0],comp:e[1],e});rows.sort((a,b)=>a.date<b.date?1:-1);
+ $('ma').innerHTML=`<div class="mc-card"><h3>Matches · ${L.season_label}</h3><table><tr><th>Date</th><th>Competition</th><th>Match</th><th>Score</th><th></th><th>Min</th><th>Rating</th></tr>`+
+  rows.map(r=>{if(r.e){let [d,cp,h,a,sc,mi,st]=r.e;if(h===C.key)h=C.name;if(a===C.key)a=C.name;return `<tr><td class="muted">${d}</td><td><span class="tag">${cp}</span></td><td>${h} – ${a}</td><td class="score">${sc}</td><td></td><td>${mi}'${st?'':' <span class="muted">sub</span>'}</td><td>${RB(null)}</td></tr>`}
+   const c=r.c,m=r.m;return `<tr${m?'':' class="up"'}><td class="muted">${c.date}</td><td><span class="tag">${L.league_name}</span></td><td>${c.ha==='H'?C.name+' – '+c.opp:c.opp+' – '+C.name}</td><td class="score">${c.ha==='H'?c.score:c.score.split('-').reverse().join('-')}</td><td><span class="f f${c.res}">${c.res}</span></td>
+    <td>${m?m[2]+"'"+(m[3]?'':' <span class="muted">sub</span>'):'<span class="muted">did not play</span>'}</td><td>${m?RB(m[4]):''}</td></tr>`}).join('')+
+  `</table><div class="note">League matches with Squadra match ratings (3–10, 6.8 ≈ average); European matches with minutes only - ratings are league-only</div></div>`}
+
+function render(){header();overview();season();matches()}
+document.querySelector('.mc-tabs').addEventListener('click',e=>{const t=e.target.closest('a');if(!t)return;
+ document.querySelectorAll('.mc-tabs a').forEach(a=>a.classList.toggle('on',a===t));['ov','se','ma'].forEach(k=>$(k).hidden=k!==t.dataset.t)});
+window.addEventListener('hashchange',boot);boot().catch(e=>{$('pl-name').textContent='Could not load this player';console.error(e)});

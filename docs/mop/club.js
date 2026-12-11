@@ -40,12 +40,14 @@ function coachCard(){const c=DATA.teams[cur].coach2,k=c.current,f=v=>v==null?'�
  <div class="note" style="margin-top:8px">${DATA.league_name} this season · xG from event data (${k.n_ev} of ${k.n} matches)</div>`}
 // player ratings (fmptool.rating): box coloured by band - a higher rating is clearly better
 const RB=v=>v==null?'':`<span class="rb ${v<6?'rb1':v<6.5?'rb2':v<7?'rb3':v<8?'rb4':'rb5'}">${Number(v).toFixed(1)}</span>`;
+const pslug=s=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x00-\x7f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+function plink(t,name,inner){return t.ratings&&t.ratings.players[name]?`<a class="plink" href="player.html#${DATA.league}/${DATA.season}/${t.slug}/${pslug(name)}">${inner||name}</a>`:(inner||name)}
 function rcell(t,name){const R=t.ratings&&t.ratings.players[name];if(!R||!R.ranked)return '<span class="muted">–</span>';
  const tip=`Season rating ${R.rating} · ${R.pct!=null?ordn(R.pct)+' percentile of '+R.pool+' '+DATA.league_name+' '+R.role+' regulars':'no percentile yet'} · reliability ${R.rel} · average match rating ${R.avg}`;
  return `<span title="${tip}">${RB(R.rating)}${R.pct!=null?`<span class="rpct">${ordn(R.pct)} · ${R.role}</span>`:''}</span>`}
 function mdet(t,m){const M=t.ratings&&t.ratings.matches[m.date];if(!M)return '';
  return `<tr class="mdet" id="md-${m.date}" style="display:none"><td></td><td colspan="6"><div class="rgrid">`+M.players.map(([n,r,mi,v,st])=>
-  `<div class="rp${st?'':' sub'}">${RB(v)}<b>${n}</b><span class="tag">${r}</span><span class="muted">${mi}'</span></div>`).join('')+
+  `<div class="rp${st?'':' sub'}">${RB(v)}<b>${plink(t,n)}</b><span class="tag">${r}</span><span class="muted">${mi}'</span></div>`).join('')+
   `</div><div class="note">Match ratings 3–10 (6.8 ≈ average) · starters first · players with ≥ 10 minutes</div></td></tr>`}
 function togM(d){const e=document.getElementById('md-'+d);if(e)e.style.display=e.style.display==='none'?'':'none'}
 function roster(){const t=DATA.teams[cur],R=t.roster;
@@ -59,7 +61,7 @@ $('ro').innerHTML=`<div class="pitchwrap"><div class="mc-card"><h3>Most used XI 
  <div><div class="mc-card"><h3>Formations</h3><div style="font-size:28px;font-weight:700">${R.formation} <span class="muted" style="font-size:14px">${R.share}% of ${R.n} starts</span></div>
   <div class="chips">${R.others.map(([f,n])=>`<span>${f} · ${n}</span>`).join('')}</div><div class="note" style="margin-top:6px">Starting formation per match (Opta set-up event)</div></div>
  <div class="mc-card" style="margin-top:14px"><h3>Squad · ${DATA.league_name} minutes</h3><table><tr><th></th><th>Player</th><th>Role</th><th>Apps</th><th>Starts</th><th>Min</th><th>Rating</th></tr>`+
- R.squad.map(p=>`<tr><td>${img(p.player)?`<img class="sm" src="${img(p.player)}">`:''}</td><td>${p.player}</td><td><span class="tag">${p.role}</span></td><td>${p.apps}</td><td>${p.starts}</td><td>${p.min}</td><td>${rcell(t,p.player)}</td></tr>`).join('')+
+ R.squad.map(p=>`<tr><td>${img(p.player)?`<img class="sm" src="${img(p.player)}">`:''}</td><td>${plink(t,p.player)}</td><td><span class="tag">${p.role}</span></td><td>${p.apps}</td><td>${p.starts}</td><td>${p.min}</td><td>${rcell(t,p.player)}</td></tr>`).join('')+
  `</table></div></div></div>`}
 async function zoomTo(k,i,j){if(i!==undefined)await loadFine();const t=DATA.teams[cur],el=document.getElementById('map-'+k),old=el.querySelector('svg').getAttribute('viewBox').split(' ').map(Number);
  ZOOM[k]=i===undefined?null:[i,j];const def=SECTIONS.flatMap(s=>s[2]).flatMap(p=>Array.isArray(p[0])?p:[p]).find(p=>p[0]===k);

@@ -272,7 +272,7 @@ def build_league(key, season=None, images=True, log=print, europe=None):
     size += dump(out / 'league.fine.json', {k: quant(M[f'fine/{k}/_league']) for k in ZONED})
 
     # clubs
-    n_img = 0
+    n_img = 0; prof = None
     for t in teams:
         s = slug[t]; ro = S['roster'][t]; co = S['coaches'].get(t, [])
         rs = R[R.team == t].sort_values('date', ascending=False)
@@ -358,6 +358,13 @@ def build_league(key, season=None, images=True, log=print, europe=None):
         rt = club_ratings(key, season, t)
         if rt is not None:
             size += dump(out / 'clubs' / f'{s}.ratings.json', rt)
+            if prof is None:                              # player pages: one profile build per league
+                from fmptool.rating import profile as rprof
+                prof = rprof.build_profiles(key, season)
+            pl = prof.get(t, {})
+            for nm, pr in pl.items():
+                pr['slug'] = gr._slug(nm)
+            size += dump(out / 'clubs' / f'{s}.players.json', pl)
     reps = ', '.join(f"{name[t]} ({v['kind']})" for t, v in reports.items()) or 'none'
     log(f'[{key}] {n} clubs, {n_img} headshots, data {size / 1e6:.1f} MB, reports: {reps}')
     return dict(key=key, name=lg.name, country=lg.country, season=season, season_label=meta['season_label'],

@@ -1,0 +1,20 @@
+/* player page (player.js) - on top of club.css */
+.pl-head{display:flex;align-items:center;gap:18px}
+.pl-face{width:84px;height:84px;border-radius:50%;overflow:hidden;background:#eef0ea;border:3px solid #fff;display:grid;place-items:center;font-size:30px;font-weight:800;color:#8a8f86;flex:none}
+.pl-face img{width:84px;height:84px;object-fit:cover;object-position:top}
+.pl-head .sub img.pl-logo{width:20px;height:20px;padding:0;border:0;background:none;border-radius:0;box-shadow:none;vertical-align:-4px;margin:0 2px 0 0}
+#mopc .pc-rate{text-align:center;padding:20px 16px 6px}
+#mopc .rb.rbig{font-size:30px;padding:6px 14px;border-radius:10px;min-width:90px;margin:6px 0}
+#mopc .pc-pct{font-size:12px;color:var(--muted)}
+#mopc .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px}
+#mopc .grid2.stats{margin-top:14px}
+#mopc .maps3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+#mopc .maps3 .map{max-width:none}
+#mopc .ppitch{width:100%;aspect-ratio:70/107;display:block;border-radius:8px}
+#mopc .trend{width:100%;height:auto;display:block}
+#mopc .trend .ax{font-size:9px;fill:#8a8f99}
+#mopc .trend .bv{font-size:9px;fill:#182231;text-anchor:middle;font-weight:700}
+#mopc .pbar .pv{width:44px;text-align:right;font-size:12px;color:var(--muted)}
+#mopc .pbar span:first-child{width:110px}
+@media (max-width:900px){#mopc .maps3{grid-template-columns:1fr}}
+#mopc #ma .f{display:inline-block;font-size:10px;width:18px;line-height:18px;text-align:center;border-radius:4px}
