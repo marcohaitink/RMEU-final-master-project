@@ -17,6 +17,10 @@ Steps (--steps, default all of them, always in this order):
     data     merge nested download copies into each league's season folder; count new matches per league
     store    rebuild the season store of every league (fmptool.gamemodel.store) and archive it per round:
              outputs/store_archive/<league>/<season>/gwNN/ (a re-run in the same round overwrites that round)
+    ratings  player ratings for the current season (fmptool.rating): action tables, VAEP values, shots faced,
+             player-match tables, then match / season ratings of all leagues (scripts/rating_*.py, each skips what
+             is unchanged). Models and calibration stay fixed; refit by hand (scripts/rating_ratings.py --refit,
+             scripts/rating_train/) at most once a season.
     reports  Inter's live report (outputs/reports/..., copied to docs/reports/model-of-play.html and archived as
              outputs/report-archive/inter-milan_<season>_gwNN.html); freeze the next opponent if that match has
              no frozen report yet, otherwise re-render it with its match notes; move frozen reports of played
@@ -39,7 +43,7 @@ from fmptool.gamemodel import core as gc, store, notes as gn, update as gu      
 import build_reports as br                                                                # noqa: E402
 import build_site as bs                                                                   # noqa: E402
 
-STEPS = ['data', 'store', 'reports', 'notes', 'site']
+STEPS = ['data', 'store', 'ratings', 'reports', 'notes', 'site']
 HOME = br.HOME
 ARCHIVE = paths.OUTPUTS / 'store_archive'
 BANDS = ['very low', 'low', 'middle', 'high', 'very high']
@@ -101,6 +105,21 @@ def step_store(keys, home_D=None):
         else: del D
         store._clear_caches()
     return out, home_D
+
+
+def step_ratings(keys):
+    """Player ratings, current season of each league (outputs/rating/...); then ratings of all leagues together."""
+    import subprocess
+    import numpy as np
+    import rating_actions as ra, rating_values as rv, rating_shots as rs, rating_player_matches as rp
+    models = {k: dict(np.load(rv.MOD / f'vaep_{k}.npz', allow_pickle=True)) for k in ['scores', 'concedes']}
+    priors = json.loads((rv.MOD / 'priors.json').read_text())
+    for k in keys:
+        s = leagues.seasons(k)[-1]
+        steps = [ra.run_one(k, s) or 'actions up to date', rv.run_one(k, s, models, priors), rs.run_one(k, s),
+                 rp.run_one(k, s)]
+        print(f'  ratings {k} {s}: ' + ' | '.join(str(x)[:48] for x in steps), flush=True)
+    subprocess.run([sys.executable, str(ROOT / 'scripts' / 'rating_ratings.py')], check=True)
 
 
 def step_reports(D=None):
@@ -218,6 +237,7 @@ def main():
               for k in a.league}
     if 'data' in steps: step_data(a.league)
     if 'store' in steps: counts, D = step_store(a.league)
+    if 'ratings' in steps: step_ratings(a.league)
     if 'reports' in steps: rep = step_reports(D)
     if 'notes' in steps:
         if rep is None:                                       # reports step skipped: use the current frozen report

@@ -38,6 +38,16 @@ function coachCard(){const c=DATA.teams[cur].coach2,k=c.current,f=v=>v==null?'�
  <div><dt>Goals for / against pg</dt><dd>${f(k.gf)} / ${f(k.ga)}</dd></div><div><dt>xG difference pg</dt><dd>${k.xgd==null?'–':(k.xgd>0?'+':'')+k.xgd}</dd></div></dl>
  ${c.previous.map(p=>`<div class="prev">Before: <b>${p.name}</b> (until ${p.end}) · ${p.n} matches, ${p.rec}, ${f(p.ppg)} PPG · ${p.formation}</div>`).join('')}
  <div class="note" style="margin-top:8px">${DATA.league_name} this season · xG from event data (${k.n_ev} of ${k.n} matches)</div>`}
+// player ratings (fmptool.rating): box coloured by band - a higher rating is clearly better
+const RB=v=>v==null?'':`<span class="rb ${v<6?'rb1':v<6.5?'rb2':v<7?'rb3':v<8?'rb4':'rb5'}">${Number(v).toFixed(1)}</span>`;
+function rcell(t,name){const R=t.ratings&&t.ratings.players[name];if(!R||!R.ranked)return '<span class="muted">–</span>';
+ const tip=`Season rating ${R.rating} · ${R.pct!=null?ordn(R.pct)+' percentile of '+R.pool+' '+DATA.league_name+' '+R.role+' regulars':'no percentile yet'} · reliability ${R.rel} · average match rating ${R.avg}`;
+ return `<span title="${tip}">${RB(R.rating)}${R.pct!=null?`<span class="rpct">${ordn(R.pct)} · ${R.role}</span>`:''}</span>`}
+function mdet(t,m){const M=t.ratings&&t.ratings.matches[m.date];if(!M)return '';
+ return `<tr class="mdet" id="md-${m.date}" style="display:none"><td></td><td colspan="6"><div class="rgrid">`+M.players.map(([n,r,mi,v,st])=>
+  `<div class="rp${st?'':' sub'}">${RB(v)}<b>${n}</b><span class="tag">${r}</span><span class="muted">${mi}'</span></div>`).join('')+
+  `</div><div class="note">Match ratings 3–10 (6.8 ≈ average) · starters first · players with ≥ 10 minutes</div></td></tr>`}
+function togM(d){const e=document.getElementById('md-'+d);if(e)e.style.display=e.style.display==='none'?'':'none'}
 function roster(){const t=DATA.teams[cur],R=t.roster;
  const lines=`<svg viewBox="0 0 80 100" preserveAspectRatio="none" fill="none" stroke="#ffffffb0" stroke-width=".4">
   <rect x="1" y="1" width="78" height="98"/><line x1="1" y1="50" x2="79" y2="50"/><circle cx="40" cy="50" r="10"/>
@@ -48,8 +58,8 @@ $('ro').innerHTML=`<div class="pitchwrap"><div class="mc-card"><h3>Most used XI 
   <div class="note" style="margin-top:8px">Attacking upwards · ${R.rule.toLowerCase()} (formation roles of the ${R.formation})</div></div>
  <div><div class="mc-card"><h3>Formations</h3><div style="font-size:28px;font-weight:700">${R.formation} <span class="muted" style="font-size:14px">${R.share}% of ${R.n} starts</span></div>
   <div class="chips">${R.others.map(([f,n])=>`<span>${f} · ${n}</span>`).join('')}</div><div class="note" style="margin-top:6px">Starting formation per match (Opta set-up event)</div></div>
- <div class="mc-card" style="margin-top:14px"><h3>Squad · ${DATA.league_name} minutes</h3><table><tr><th></th><th>Player</th><th>Role</th><th>Apps</th><th>Starts</th><th>Min</th></tr>`+
- R.squad.map(p=>`<tr><td>${img(p.player)?`<img class="sm" src="${img(p.player)}">`:''}</td><td>${p.player}</td><td><span class="tag">${p.role}</span></td><td>${p.apps}</td><td>${p.starts}</td><td>${p.min}</td></tr>`).join('')+
+ <div class="mc-card" style="margin-top:14px"><h3>Squad · ${DATA.league_name} minutes</h3><table><tr><th></th><th>Player</th><th>Role</th><th>Apps</th><th>Starts</th><th>Min</th><th>Rating</th></tr>`+
+ R.squad.map(p=>`<tr><td>${img(p.player)?`<img class="sm" src="${img(p.player)}">`:''}</td><td>${p.player}</td><td><span class="tag">${p.role}</span></td><td>${p.apps}</td><td>${p.starts}</td><td>${p.min}</td><td>${rcell(t,p.player)}</td></tr>`).join('')+
  `</table></div></div></div>`}
 async function zoomTo(k,i,j){if(i!==undefined)await loadFine();const t=DATA.teams[cur],el=document.getElementById('map-'+k),old=el.querySelector('svg').getAttribute('viewBox').split(' ').map(Number);
  ZOOM[k]=i===undefined?null:[i,j];const def=SECTIONS.flatMap(s=>s[2]).flatMap(p=>Array.isArray(p[0])?p:[p]).find(p=>p[0]===k);
@@ -88,10 +98,10 @@ function overview(){const t=DATA.teams[cur],s=t.season,sp=t.season_pct;const {pr
  <div class="mc-card" style="grid-column:1/-1"><h3>League table</h3>${tableHtml(around)}<a class="link" onclick="tab('tb')" href="#">View more →</a></div></div>`}
 function tableHtml(rows){return `<table><tr><th>#</th><th>Club</th><th>MP</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th><th>Form</th></tr>`+
  rows.map(r=>`<tr class="${r.key===cur?'me':''}"><td>${r.rank}</td><td><div class="mt"><img src="${logoOf(r.key)}">${r.name}</div></td><td>${r.mp}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf}</td><td>${r.ga}</td><td>${r.gd>0?'+':''}${r.gd}</td><td><b>${r.pts}</b></td><td>${form(r.form)}</td></tr>`).join('')+'</table>'}
-function matches(){const t=DATA.teams[cur];$('mt').innerHTML=`<div class="mc-card"><h3>Matches · ${DATA.league_name} ${DATA.season_label}</h3><table><tr><th>GW</th><th>Date</th><th></th><th>Opponent</th><th>Score</th><th></th></tr>`+
- t.upcoming.slice().reverse().map(m=>`<tr class="up"><td>${m.week}</td><td>${m.date} ${m.time}</td><td>${m.ha}</td><td><div class="mt"><img src="${logoOf(m.opp_logo_key)}">${m.opp}</div></td><td>upcoming</td><td></td></tr>`).join('')+
- t.matches.map(m=>`<tr><td>${m.week}</td><td>${m.date}</td><td>${m.ha}</td><td><div class="mt"><img src="${logoOf(m.opp_logo_key)}">${m.opp}</div></td><td class="score" style="text-align:left">${m.score}</td><td><span class="f f${m.res}">${m.res}</span></td></tr>`).join('')+
- `</table><div class="note">Results from the season calendar · next 5 fixtures shown · kick-off in local time</div></div>`+
+function matches(){const t=DATA.teams[cur];$('mt').innerHTML=`<div class="mc-card"><h3>Matches · ${DATA.league_name} ${DATA.season_label}</h3><table><tr><th>GW</th><th>Date</th><th></th><th>Opponent</th><th>Score</th><th></th><th>Team rating</th></tr>`+
+ t.upcoming.slice().reverse().map(m=>`<tr class="up"><td>${m.week}</td><td>${m.date} ${m.time}</td><td>${m.ha}</td><td><div class="mt"><img src="${logoOf(m.opp_logo_key)}">${m.opp}</div></td><td>upcoming</td><td></td><td></td></tr>`).join('')+
+ t.matches.map(m=>{const M=t.ratings&&t.ratings.matches[m.date];return `<tr${M?` class="clk" onclick="togM('${m.date}')"`:''}><td>${m.week}</td><td>${m.date}</td><td>${m.ha}</td><td><div class="mt"><img src="${logoOf(m.opp_logo_key)}">${m.opp}</div></td><td class="score" style="text-align:left">${m.score}</td><td><span class="f f${m.res}">${m.res}</span></td><td>${M?RB(M.team)+' <span class="muted">▾</span>':''}</td></tr>`+mdet(t,m)}).join('')+
+ `</table><div class="note">Results from the season calendar · next 5 fixtures shown · kick-off in local time${t.ratings?' · click a match for the player ratings (team rating = minutes-weighted average)':''}</div></div>`+
  (t.europe||[]).map(c=>`<div class="mc-card" style="margin-top:14px"><h3>${c.name} ${DATA.season_label} <span class="muted" style="font-weight:500">· ${c.rank?'league phase '+euStanding(c):euStanding(c)}</span></h3>
   <table><tr><th>Round</th><th>Date</th><th></th><th>Opponent</th><th>Score</th><th></th></tr>`+
   c.matches.slice().reverse().map(m=>`<tr class="${m.score?'':'up'}"><td>${m.label.replace(c.abbr+' ','')}</td><td>${m.date} ${m.score?'':m.time}</td><td>${m.ha}</td><td>${oppCell(m.opp_logo,m.opp,m.opp_href)}</td>
@@ -139,6 +149,7 @@ const short=st=>String(st).split(' (')[0];
 const keyOf=slug=>Object.keys(DATA.teams).find(k=>DATA.teams[k].slug===slug);
 async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error(u+' '+r.status);return r.json()}
 async function loadClub(k){if(LOADED[k])return;const d=await getJSON(BASE+'clubs/'+DATA.teams[k].slug+'.json');
+ try{d.ratings=await getJSON(BASE+'clubs/'+DATA.teams[k].slug+'.ratings.json')}catch(e){d.ratings=null}
  DATA.img[k]=d.img;delete d.img;Object.assign(DATA.teams[k],d);LOADED[k]=1}
 async function loadFine(){if(!DATA.league_fine){const L=await getJSON(BASE+'league.fine.json');DATA.league_fine=Object.fromEntries(Object.entries(L).map(([k,f])=>[k,deq(f)]))}
  if(!FINEDATA[cur])FINEDATA[cur]=await getJSON(BASE+'clubs/'+DATA.teams[cur].slug+'.fine.json')}

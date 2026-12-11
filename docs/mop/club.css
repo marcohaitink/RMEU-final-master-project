@@ -45,3 +45,5 @@
 #mopc table.eu tr.z-po td:first-child{border-color:#d39b1c}#mopc table.eu tr.z-out td:first-child{border-color:#d8d2c2}
 #mopc .sw.z-r16{background:#2f9e6a}#mopc .sw.z-po{background:#d39b1c}#mopc .sw.z-out{background:#d8d2c2}
 #mopc .eu-legend{flex-wrap:wrap}
+
+#mopc .rb{display:inline-block;min-width:30px;text-align:center;color:#fff;font-weight:700;font-size:12px;border-radius:5px;padding:1px 5px;font-variant-numeric:tabular-nums}#mopc .rb1{background:#d9534f}#mopc .rb2{background:#e8853a}#mopc .rb3{background:#d39b1c}#mopc .rb4{background:#2f9e6a}#mopc .rb5{background:#2a5ca8}#mopc .rpct{display:block;font-size:10px;color:var(--muted);margin-top:2px}#mopc .rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px 14px;padding:4px 0 6px}#mopc .rp{display:flex;align-items:center;gap:7px;font-size:12.5px}#mopc .rp b{font-weight:600}#mopc .rp.sub{opacity:.75}#mopc tr.mdet td{background:#fbfaf6}

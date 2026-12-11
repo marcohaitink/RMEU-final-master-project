@@ -146,6 +146,45 @@ def captions(st, t, n):
 
 
 # ------------------------------------------------------------------------------------------------ one league
+RATINGS = paths.OUTPUTS / 'rating' / 'ratings'
+CATS90 = ['shooting', 'passing', 'dribbling', 'defending', 'goalkeeping', 'finishing', 'shot_stopping']
+
+
+def club_ratings(key, season, team):
+    """Player ratings for one club (fmptool.rating; scripts/rating_ratings.py): season rating + percentile within the
+    league role, last 5 match ratings, and every match's ratings by date. None when the ratings are not built."""
+    d = RATINGS / key / season
+    if not (d / 'season_ratings.csv').exists():
+        return None
+    if getattr(club_ratings, 'key', None) != (key, season):
+        club_ratings.st = pd.read_csv(d / 'season_ratings.csv')
+        club_ratings.mr = pd.read_csv(d / 'match_ratings.csv.gz', low_memory=False)
+        club_ratings.key = (key, season)
+    st, mr = club_ratings.st, club_ratings.mr
+    rated = mr[mr.rating.notna()].sort_values('date')
+    mine = st[st.team.str.split(' / ').apply(lambda ts: team in ts)]
+    players = {}
+    for p in mine.itertuples():
+        last = rated[rated.player_id == p.player_id].tail(5)
+        players[p.player] = dict(
+            role=p.role, min=int(round(p.minutes)), apps=int(p.matches), rating=r(p.season_rating, 2),
+            pct=None if pd.isna(p.pct_role) else int(round(100 * p.pct_role)),
+            pool=None if pd.isna(p.pct_role_n) else int(p.pct_role_n), rel=r(p.reliability, 2),
+            avg=r(p.avg_match_rating, 2), ranked=bool(p.rankable),
+            cats={c: r(getattr(p, c + '_90'), 3) for c in CATS90 if hasattr(p, c + '_90')},
+            last5=[[m.date, m.team if m.team != team else '', r(m.rating, 1), int(round(m.minutes))]
+                   for m in last.itertuples()],
+            roll5=r(last.rating.mean(), 2) if len(last) else None)
+    matches = {}
+    for date, g in rated[rated.team == team].groupby('date'):
+        g = g.sort_values(['starter', 'minutes'], ascending=False)
+        matches[date] = dict(team=r(np.average(g.rating, weights=g.minutes), 2),
+                             players=[[x.player, x.role_group, int(round(x.minutes)), r(x.rating, 1), int(bool(x.starter))]
+                                      for x in g.itertuples()])
+    return dict(scale='Match rating 3-10 (6.78 = average); season rating from value per 90, shrunk by reliability; '
+                      'percentile within the league role (regulars only)', players=players, matches=matches)
+
+
 def build_league(key, season=None, images=True, log=print, europe=None):
     S = store.load(key, season); meta = S['meta']; lg = leagues.get(key); season = meta['season']
     sd = Path(leagues.season_dir(key, season))
@@ -316,6 +355,9 @@ def build_league(key, season=None, images=True, log=print, europe=None):
                     maps=maps, report=reports.get(t), img=img, europe=(europe or {}).get(str(id_of[t]), []))
         size += dump(out / 'clubs' / f'{s}.json', club)
         size += dump(out / 'clubs' / f'{s}.fine.json', {k: quant(M[f'fine/{k}/{t}']) for k in ZONED})
+        rt = club_ratings(key, season, t)
+        if rt is not None:
+            size += dump(out / 'clubs' / f'{s}.ratings.json', rt)
     reps = ', '.join(f"{name[t]} ({v['kind']})" for t, v in reports.items()) or 'none'
     log(f'[{key}] {n} clubs, {n_img} headshots, data {size / 1e6:.1f} MB, reports: {reps}')
     return dict(key=key, name=lg.name, country=lg.country, season=season, season_label=meta['season_label'],
