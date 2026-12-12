@@ -34,3 +34,4 @@
 #mopc .rchip.main{background:#182231;color:#fff}
 #mopc .rchip.oop{background:transparent;border:1px solid #d9dccf;font-weight:500}
 #mopc .rdesc{font-size:13.5px;margin:0 0 14px;color:#3b4250;line-height:1.45}
+#mopc .role .pbar span:first-child{width:160px}

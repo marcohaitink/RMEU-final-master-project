@@ -109,3 +109,54 @@ def features_season(key, season):
     out.insert(0, 'season', season)
     out.insert(0, 'league', key)
     return out
+
+
+def gk_features_season(key, season):
+    """Keepers per player-team-season: distribution, sweeping, cross claiming, shot-stopping (for the FM GK roles)."""
+    d = R / 'actions' / key / season
+    a = pd.read_csv(d / 'actions.csv.gz', low_memory=False,
+                    usecols=['match_id', 'team_id', 'team', 'player_id', 'player', 'is_gk', 'type', 'result', 'x', 'y', 'end_x', 'end_y'])
+    seg = pd.read_csv(d / 'segments.csv.gz')
+    shots = pd.read_csv(R / 'shots' / key / season / 'shots.csv.gz', usecols=['match_id', 'keeper_id', 'goal', 'penalty', 'psxg', 'prevented'])
+    g = a[a.is_gk.fillna(False).astype(bool) & a.player_id.notna()].copy()
+    T, ok = g.type, g.result == 'success'
+    plen = np.hypot((g.end_x - g.x) * 1.05, (g.end_y - g.y) * 0.68)
+    isp = T.isin(['pass', 'goalkick', 'freekick_short'])
+    f = pd.DataFrame({'player_id': g.player_id, 'team_id': g.team_id,
+                      'gk_pass': isp, 'gk_pass_ok': isp & ok, 'gk_open_pass': T == 'pass', 'gk_open_pass_ok': (T == 'pass') & ok,
+                      'gk_long': isp & (plen >= 40), 'gk_long_ok': isp & (plen >= 40) & ok, 'gk_pass_len': np.where(isp, plen, 0.0),
+                      'gk_goalkick': T == 'goalkick', 'gk_goalkick_short': (T == 'goalkick') & (plen < 32),
+                      'gk_sweeper': T == 'keeper_sweeper', 'gk_sweeper_x': np.where(T == 'keeper_sweeper', g.x, 0.0),
+                      'gk_out_box': T.isin(['keeper_sweeper', 'clearance', 'recovery', 'tackle', 'interception']) & (g.x > 17),
+                      'gk_claim': T == 'keeper_claim', 'gk_punch': T == 'keeper_punch', 'gk_smother': T == 'keeper_smother',
+                      'gk_clear': T == 'clearance', 'gk_pickup': T == 'keeper_pick_up'})
+    c = f.groupby(['player_id', 'team_id']).sum(numeric_only=True)
+    # opponent crosses faced: the team's keeper with the most minutes in the match gets them
+    cr = a[(a.type == 'cross')].groupby(['match_id', 'team_id']).size().rename('crosses').reset_index()
+    teams = a.groupby('match_id').team_id.unique()
+    cr['opp'] = [next((t for t in teams[m] if t != tm), None) for m, tm in zip(cr.match_id, cr.team_id)]
+    gk_seg = seg[seg.role_group == 'GK'].sort_values('sec', ascending=False).drop_duplicates(['match_id', 'contestantId'])
+    cr = cr.merge(gk_seg[['match_id', 'contestantId', 'playerId']], left_on=['match_id', 'opp'], right_on=['match_id', 'contestantId'])
+    cf = cr.groupby(['playerId', 'opp']).crosses.sum()
+    cf.index.names = ['player_id', 'team_id']
+    c['gk_crosses_faced'] = cf.reindex(c.index).fillna(0)
+    s = shots[shots.keeper_id.notna()]
+    sp = s.groupby('keeper_id').agg(shots_faced=('goal', 'size'), conceded=('goal', 'sum'))
+    snp = s[~s.penalty.astype(bool)].groupby('keeper_id').agg(psxg_np=('psxg', 'sum'), prevented_np=('prevented', 'sum'), shots_np=('goal', 'size'))
+    pid = c.index.get_level_values('player_id')
+    for col, src in [('gk_shots_faced', sp.shots_faced), ('gk_conceded', sp.conceded), ('gk_psxg_np', snp.psxg_np),
+                     ('gk_prevented_np', snp.prevented_np), ('gk_shots_np', snp.shots_np)]:
+        c[col] = src.reindex(pid).fillna(0).values          # keepers rarely change team mid-season; split ignored
+    m = seg[seg.role_group == 'GK'].groupby(['playerId', 'contestantId']).agg(sec=('sec', 'sum'), matches=('match_id', 'nunique'))
+    m.index.names = ['player_id', 'team_id']
+    out = c.join(m, how='inner')
+    out['minutes'] = out.sec / 60
+    out = out.drop(columns='sec').reset_index()
+    names = g.drop_duplicates('player_id', keep='last').set_index('player_id').player
+    tnames = a.drop_duplicates('team_id').set_index('team_id').team
+    out.insert(0, 'team', out.team_id.map(tnames))
+    out.insert(0, 'player', out.player_id.map(names))
+    out.insert(0, 'season', season)
+    out.insert(0, 'league', key)
+    out['role_group'] = 'GK'
+    return out

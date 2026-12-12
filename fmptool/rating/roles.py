@@ -269,44 +269,89 @@ def _gridsum(d, prefix, xs, ys):
     return d[[f'{prefix}{i}_{j}' for i in xs for j in ys]].sum(axis=1)
 
 
-def fm_frame(feat, pool_min):
-    """FM-style roles for the CB and FB groups of one league season (rolesys.features_season)."""
-    d = feat.reset_index(drop=True)
+REL_ALL = ['n_touch', 'n_pass', 'n_prog_pass', 'n_long', 'n_cross', 'n_key', 'n_box_entry', 'n_prog_carry', 'n_take_on',
+           'n_shot', 'n_tackle', 'n_interception', 'n_recovery', 'n_aerial', 'n_clear']
+
+
+def _features(d):
+    """Team-relative activity (z_*) and location shares (s_*) for every outfielder of one league season."""
+    d = d.copy()
+    d['n_aerial'] = d.n_aerial_won + d.get('n_aerial_lost', 0)
+    d['n_clear'] = d.n_clear_head + d.n_clear_foot
     played = d.groupby('team_id').matches.max()
     tmin = (900 * np.minimum(1, played / 34)).clip(lower=270).reindex(d.team_id).values
-    p90 = d[REL].div(d.minutes, axis=0) * 90
-    tm = p90[d.minutes.values >= tmin].assign(team_id=d.team_id).groupby('team_id')[REL].mean()
+    p90 = d[REL_ALL].div(d.minutes, axis=0) * 90
+    tm = p90[d.minutes.values >= tmin].assign(team_id=d.team_id).groupby('team_id')[REL_ALL].mean()
     rel = pd.DataFrame(np.log((p90.values + EPS) / (tm.reindex(d.team_id).values + EPS)),
-                       columns=['z_' + c[2:] for c in REL], index=d.index)
+                       columns=['z_' + c[2:] for c in REL_ALL], index=d.index)
+    n = d.n_touch
+    t = d[[c for c in d if c.startswith('t_')]].values.astype(float)
+    tp = t / np.maximum(t.sum(1, keepdims=True), 1)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        ent = -(np.where(tp > 0, tp * np.log(tp), 0)).sum(1)
     sh = pd.DataFrame({
-        's_wide_adv': d.n_touch_wide_adv / d.n_touch, 's_central_mid': d.n_touch_central_mid / d.n_touch,
-        's_final3': d.n_touch_final3 / d.n_touch, 's_opp_half': d.n_touch_opp_half / d.n_touch,
-        's_central_all': _gridsum(d, 't_', range(12), [0, 1]) / d.n_touch,
+        's_wide_adv': d.n_touch_wide_adv / n, 's_central_mid': d.n_touch_central_mid / n,
+        's_final3': d.n_touch_final3 / n, 's_opp_half': d.n_touch_opp_half / n,
+        's_central_all': _gridsum(d, 't_', range(12), [0, 1]) / n, 's_box': _gridsum(d, 't_', [10, 11], [0, 1]) / n,
+        's_wide': _gridsum(d, 't_', range(12), [3]) / n, 's_wide_f3': _gridsum(d, 't_', range(8, 12), [2, 3]) / n,
+        's_halfspace_f3': _gridsum(d, 't_', range(8, 12), [1, 2]) / n, 's_deep': _gridsum(d, 't_', range(4), range(4)) / n,
+        's_deep_central': _gridsum(d, 't_', range(4), [0, 1]) / n, 'z_entropy': ent,
         's_def_height': d.def_x_sum / d.n_def_step.where(d.n_def_step > 0),
         's_aggr': (d.n_tackle + d.n_interception + d.n_foul) / (d.n_tackle + d.n_interception + d.n_foul + d.n_clear_head
-                                                                + d.n_clear_foot + d.n_block).replace(0, np.nan)},
+                                                                + d.n_clear_foot + d.n_block).replace(0, np.nan),
+        's_def_vol': np.log((d.n_tackle + d.n_interception + d.n_recovery + d.n_foul) / d.minutes * 90 + EPS)},
         index=d.index)
-    feats = pd.concat([rel, sh], axis=1)
+    return d, pd.concat([rel, sh], axis=1)
+
+
+def _recipe(z, parts):
+    return sum((-z[p[1:]] if p.startswith('-') else z[p]) for p in parts) / len(parts)
+
+
+def _group_of(d):
+    side = d.left_share + d.right_share
+    am = d.role_group == 'AM'
+    return np.select([am & (side >= 0.5), am, d.role_group == 'W'], ['WIDE', 'CM', 'WIDE'], d.role_group)
+
+
+def fm_frame(feat, pool_min):
+    """FM-style roles for the outfield groups of one league season (rolesys.features_season)."""
+    d, F = _features(feat.reset_index(drop=True))
+    d['grp'] = _group_of(d)
     reg = (d.minutes >= pool_min) & (d.role_share >= 0.6)
+    tau = CFG['tau']
     out = []
     for group, g in CFG['groups'].items():
-        m = d.role_group == group
+        if g.get('keeper'):
+            continue
+        m = (d.grp == group).values
+        if not m.any():
+            continue
         x = d[m].copy()
         r = reg[m]
-        z = (feats[m] - feats[m][r].mean()) / feats[m][r].std()
+        Fm = F[m]
+        z = (Fm - Fm[r].mean()) / Fm[r].std()
         sc = pd.DataFrame(index=x.index)
         for role, spec in g['roles'].items():
-            v = z[spec['mean']].mean(axis=1)
-            if spec.get('negate'):
-                v = -v
+            v = _recipe(z, spec['mean'])
             if spec.get('gate'):
                 v = v.where(z[spec['gate'][0]] > spec['gate'][1])
             if spec.get('only_outer3'):
                 v = v.where(x.outer3_share >= 0.5)
             sc[role] = v
-        sc[g['standard']] = CFG['tau']
+        sc[g['standard']] = tau
+        if g.get('am_split'):
+            am = (x.role_group == 'AM').values
+            (cre_name, cre), (out_name, outl) = g['am_split']['creator'], g['am_split']['outlet']
+            dlt = _recipe(z, outl) - _recipe(z, cre)
+            ref = dlt[am & r.values]
+            dz = ((dlt - ref.mean()) / ref.std()).values
+            for c in sc:
+                sc[c] = np.where(am, np.nan, sc[c])
+            sc[out_name] = np.where(am, np.where(dz > 0, 1.0 + dz, np.nan), np.nan)
+            sc[cre_name] = np.where(am, np.where(dz > 0, 1.0, 1.0 - dz), np.nan)
         vals = sc.fillna(-99).values
-        o = np.argsort(-vals, axis=1)
+        o = np.argsort(-vals, axis=1, kind='stable')
         names = np.array(sc.columns)
         x['role'] = names[o[:, 0]]
         x['near'] = names[o[:, 1]]
@@ -314,13 +359,47 @@ def fm_frame(feat, pool_min):
         style = z['z_cross'] - (z['z_prog_carry'] + z['z_take_on']) / 2
         x['style'] = np.where(style > 0, 'Crossing', 'Carrying')
         x['tag'] = np.where(x.role.isin(g.get('tagged', [])), x['style'], '')
-        oop = (z['s_def_height'] + z['s_aggr']) / 2
+        hi, lo = g['oop']['labels']
+        oop = _recipe(z, g['oop']['mean'])
         b = CFG['oop_band']
-        x['oop'] = np.where(oop >= b, 'Stopping', np.where(oop <= -b, 'Covering', 'Balanced'))
+        x['oop'] = np.where(oop >= b, hi, np.where(oop <= -b, lo, 'Balanced'))
         x['oop_score'] = oop
         x['regular'] = r
         out.append(x)
     return pd.concat(out)
+
+
+def gk_frame(gk, pool_min):
+    """Keepers: Sweeper Keeper vs Traditional Keeper on build-up involvement (rolesys.gk_features_season)."""
+    g = CFG['groups']['GK']
+    x = gk.reset_index(drop=True).copy()
+    x['long_share'] = x.gk_long / x.gk_pass.where(x.gk_pass > 0)
+    x['open90'] = x.gk_open_pass / x.minutes * 90
+    x['short_gk'] = x.gk_goalkick_short / x.gk_goalkick.where(x.gk_goalkick > 0)
+    r = x.minutes >= pool_min
+    f = x[['long_share', 'open90', 'short_gk']]
+    z = (f - f[r].mean()) / f[r].std()
+    bu = _recipe(z, g['buildup'])
+    hi, lo = g['roles_hi_lo']
+    x['role'] = np.where(bu >= 0, hi, lo)
+    x['near'] = np.where(bu >= 0, lo, hi)
+    x['margin'] = bu.abs()
+    x['tag'] = ''
+    x['oop'] = ''
+    x['oop_score'] = np.nan
+    x['style'] = ''
+    x['regular'] = r
+    x['grp'] = 'GK'
+    x['role_share'] = 1.0
+    # keeper KPIs
+    x['ss_shrunk'] = 100 * x.gk_prevented_np / (x.gk_shots_np + 485)
+    x['open_pass_pct'] = 100 * x.gk_open_pass_ok / x.gk_open_pass.where(x.gk_open_pass > 0)
+    x['open_passes_90'] = x.gk_open_pass / x.minutes * 90
+    x['long_pass_pct_gk'] = 100 * x.gk_long_ok / x.gk_long.where(x.gk_long > 0)
+    x['sweeper_90'] = (x.gk_sweeper + x.gk_out_box) / x.minutes * 90
+    x['claim_rate'] = 100 * (x.gk_claim + x.gk_punch) / x.gk_crosses_faced.where(x.gk_crosses_faced > 0)
+    x['claims_90'] = (x.gk_claim + x.gk_punch) / x.minutes * 90
+    return x
 
 
 def _kpi_list(role, style):
@@ -328,17 +407,26 @@ def _kpi_list(role, style):
 
 
 def role_scores(key, season, pool_min):
-    """Per player-team of the CB/FB groups: role, tag, nearest role, out-of-possession band, score for every role of
-    the group (wing roles in the player's own crossing / carrying variant), KPI values + percentiles of his role."""
+    """Per player-team of every group: role, tag, nearest role, out-of-possession band, score for every role of the
+    group (wing roles in the player's own crossing / carrying variant), KPI values + percentiles of his role."""
     from fmptool.rating import rolesys
     challenges_season(key, season)
-    x = fm_frame(rolesys.features_season(key, season), pool_min)
+    feat = rolesys.features_season(key, season)
+    x = fm_frame(feat, pool_min)
     kp = kpis_season(key, season).drop(columns=['minutes', 'possession'])
     x = x.merge(kp, on=['league', 'season', 'player_id', 'team_id'], how='left')
+    x['np_xg_90'] = x.xg / x.minutes * 90
+    x['shots_90'] = x.n_shot / x.minutes * 90
+    x['xg_per_shot'] = x.xg / x.n_shot.where(x.n_shot >= 5)
+    x['box_touches_90'] = _gridsum(x, 't_', [10, 11], [0, 1]) / x.minutes * 90
+    gk = gk_frame(rolesys.gk_features_season(key, season), pool_min)
+    x = pd.concat([x, gk], ignore_index=True)
     low = set(CFG['low'])
     out = {}
     for group, g in CFG['groups'].items():
-        y = x[x.role_group == group].reset_index(drop=True)
+        y = x[x.grp == group].reset_index(drop=True)
+        if not len(y):
+            continue
         pool = y[y.regular]
         ks = sorted({k for name, v in CFG['kpis'].items() if name.split('|')[0] in g['order'] for k in v})
         pct = {}
@@ -356,7 +444,7 @@ def role_scores(key, season, pool_min):
                 scores.append([role, int(round(np.mean(vals))) if vals else None])
             mine = _kpi_list(r.role, r['style'])
             out[(r.player_id, r.team_id)] = dict(
-                group=group, role=r.role, tag=r.tag, near=r.near, margin=round(float(r.margin), 2),
+                group=group, group_label=g['label'], role=r.role, tag=r.tag, near=r.near, margin=round(float(r.margin), 2),
                 oop=r.oop, oop_score=None if pd.isna(r.oop_score) else round(float(r.oop_score), 2),
                 desc=CFG['descriptions'].get(r.role, ''), tag_desc=CFG['descriptions'].get(r.tag, ''),
                 oop_desc=CFG['descriptions'].get(r.oop, ''), scores=scores, pool=int(len(pool)), main_kpis=mine,
