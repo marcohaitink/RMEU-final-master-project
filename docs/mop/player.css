@@ -18,3 +18,19 @@
 #mopc .pbar span:first-child{width:110px}
 @media (max-width:900px){#mopc .maps3{grid-template-columns:1fr}}
 #mopc #ma .f{display:inline-block;font-size:10px;width:18px;line-height:18px;text-align:center;border-radius:4px}
+#mopc .role h3 .tag{margin-left:6px;vertical-align:3px}
+#mopc .raxis{margin:6px 0 16px}
+#mopc .rtrack{position:relative;height:30px;border-radius:8px;background:#eef0ea;overflow:hidden}
+#mopc .rz{position:absolute;top:0;bottom:0;border-right:2px solid #fff;display:grid;place-items:center;font-size:11.5px;color:#6b717c}
+#mopc .rz:last-child{border-right:0}
+#mopc .rz.on{background:#182231;color:#fff;font-weight:700}
+#mopc .rmark{position:absolute;top:3px;bottom:3px;width:4px;margin-left:-2px;border-radius:2px;background:#FE6E3B;box-shadow:0 0 0 2px #fff}
+#mopc .rends{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:4px}
+#mopc .rgrid2 h4{margin:0 0 8px;font-size:13px}
+#mopc .pbar.main span:first-child{font-weight:700}
+#mopc table.rk td{padding:5px 6px;font-size:13px}
+#mopc .rhead{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px}
+#mopc .rchip{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:#eef0ea;color:#182231}
+#mopc .rchip.main{background:#182231;color:#fff}
+#mopc .rchip.oop{background:transparent;border:1px solid #d9dccf;font-weight:500}
+#mopc .rdesc{font-size:13.5px;margin:0 0 14px;color:#3b4250;line-height:1.45}

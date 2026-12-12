@@ -219,6 +219,12 @@ def build_profiles(key, season):
     team_games = mr.groupby('team').match_id.nunique()
     euro = europe_minutes(season)
     bios = bio(key, season)
+    from fmptool.rating import roles as rroles          # role profiles (CB / FB so far)
+    try:
+        rprof = rroles.role_scores(key, season, pool_min)
+    except Exception as ex:                             # never block the site on the role layer
+        print('role profiles skipped:', ex); rprof = {}
+    team_ids = a.dropna(subset=['team_id']).drop_duplicates('team').set_index('team').team_id
     names = a.dropna(subset=['player_id']).drop_duplicates('player_id', keep='last').set_index('player_id').player
     out = {}
     for pid, s in st.iterrows():
@@ -251,5 +257,6 @@ def build_profiles(key, season):
                           and (k not in ('goalkeeping', 'shot_stopping') or is_gk) and (k != 'finishing' or not is_gk)],
                     stats=stats, maps=mp.get(pid, {}), league_matches=lm, europe_matches=em, bio=bios.get(pid))
         for t in teams:
-            out.setdefault(t, {})[prof['name']] = prof
+            pr = dict(prof, role_profile=rprof.get((pid, team_ids.get(t))))
+            out.setdefault(t, {})[prof['name']] = pr
     return out

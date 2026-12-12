@@ -1,0 +1,365 @@
+"""Role profiles (layer on top of the rating). Step 1: CIES-style areas of play per player-team-season.
+
+Six areas of play (CIES Football Observatory, Monthly Report 98), counted as ACTIVITY (attempts, not success) from the
+action tables, per 90, then as a percentile among teammates (same team-season, >= MIN_TEAM minutes, keepers excluded):
+  ground     tackles, interceptions, recoveries, blocks, clearances not headed
+  aerial     aerial duels (won or lost), headed clearances
+  distrib    open-play passes
+  creation   key passes (pass before a teammate's shot) + open-play crosses
+  take_on    take-on attempts + progressive carries
+  finishing  non-penalty shots
+Extra style features (for checking / later clustering): mean x of on-ball actions, share of touches in the final third,
+share of touches in the central lane (inverted full-backs), mean pass length, share of team actions while on the pitch.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from fmptool import paths
+from fmptool.gamemodel import core
+
+R = paths.OUTPUTS / 'rating'
+AREAS = ['ground', 'aerial', 'distrib', 'creation', 'take_on', 'finishing']
+MIN_TEAM = 900          # minutes for a teammate to enter the comparison pool
+SHOTS = ['shot', 'shot_freekick']
+
+
+def areas_season(key, season):
+    d = R / 'actions' / key / season
+    a = pd.read_csv(d / 'actions.csv.gz', low_memory=False,
+                    usecols=['match_id', 'action_id', 'team_id', 'team', 'player_id', 'player', 'is_gk', 'type',
+                             'result', 'bodypart', 'x', 'y', 'end_x', 'end_y', 'duel_loser_id', 'set_piece'])
+    seg = pd.read_csv(d / 'segments.csv.gz')
+    a = a[a.player_id.notna()].sort_values(['match_id', 'action_id']).reset_index(drop=True)
+    T = a.type
+    head = a.bodypart.eq('head')
+    prog = pd.Series(core.is_progressive(a.x, a.y, a.end_x, a.end_y), index=a.index).fillna(False).astype(bool)
+    nxt = a.groupby('match_id')[['type', 'team_id', 'player_id']].shift(-1)
+    key_pass = (T.isin(['pass', 'cross']) & (a.result == 'success') & nxt.type.isin(SHOTS)
+                & (nxt.team_id == a.team_id) & (nxt.player_id != a.player_id))
+    plen = np.hypot((a.end_x - a.x) * 1.05, (a.end_y - a.y) * 0.68)
+    f = pd.DataFrame({
+        'player_id': a.player_id, 'team_id': a.team_id,
+        'ground': T.isin(['tackle', 'interception', 'recovery', 'shot_block', 'pass_block']) | ((T == 'clearance') & ~head),
+        'aerial': (T == 'aerial') | ((T == 'clearance') & head),
+        'distrib': T == 'pass',
+        'creation': key_pass | (T == 'cross'),
+        'take_on': (T == 'take_on') | ((T == 'carry') & prog),
+        'finishing': T.isin(SHOTS),
+        'touch': T != 'carry', 'x_sum': np.where(T != 'carry', a.x, 0.0),
+        'final3': (T != 'carry') & (a.x >= 66.7), 'central': (T != 'carry') & a.y.between(33.3, 66.7),
+        'pass_n': T == 'pass', 'pass_len': np.where(T == 'pass', plen, 0.0)})
+    c = f.groupby(['player_id', 'team_id']).sum(numeric_only=True)
+    # aerial duels lost (merged pairs keep the winner's row)
+    lost = a[(T == 'aerial') & a.duel_loser_id.notna()]
+    lost = lost.assign(lt=np.nan)
+    if len(lost):
+        # loser's team = the other team of the match
+        teams = a.groupby('match_id').team_id.unique()
+        lost['lt'] = [next((t for t in teams[m] if t != tm), None) for m, tm in zip(lost.match_id, lost.team_id)]
+        ll = lost.groupby(['duel_loser_id', 'lt']).size()
+        ll.index.names = ['player_id', 'team_id']
+        c['aerial'] = c.aerial.add(ll.reindex(c.index).fillna(0), fill_value=0)
+    team_touch = f.groupby('team_id').touch.sum()
+    # minutes and role mix from the formation segments
+    seg['side'] = np.where(seg.role.str.contains('left'), 'L', np.where(seg.role.str.contains('right'), 'R', 'C'))
+    seg['wb'] = seg.role.str.contains('wing-back')
+    m = seg.groupby(['playerId', 'contestantId']).agg(sec=('sec', 'sum'), matches=('match_id', 'nunique'))
+    m.index.names = ['player_id', 'team_id']
+    g = seg.groupby(['playerId', 'contestantId', 'role_group']).sec.sum().reset_index()
+    g = g.sort_values('sec', ascending=False).drop_duplicates(['playerId', 'contestantId'])
+    rg = g.set_index(['playerId', 'contestantId'])
+    rg.index.names = ['player_id', 'team_id']
+    sd = seg.assign(L=seg.sec * (seg.side == 'L'), Rr=seg.sec * (seg.side == 'R'), WB=seg.sec * seg.wb)
+    sd = sd.groupby(['playerId', 'contestantId'])[['L', 'Rr', 'WB', 'sec']].sum()
+    sd.index.names = ['player_id', 'team_id']
+    out = c.join(m, how='inner')
+    out['minutes'] = out.sec / 60
+    out['role_group'] = rg.role_group.reindex(out.index)
+    out['role_share'] = (rg.sec / m.sec).reindex(out.index)
+    out['left_share'] = (sd.L / sd.sec).reindex(out.index)
+    out['right_share'] = (sd.Rr / sd.sec).reindex(out.index)
+    out['wb_share'] = (sd.WB / sd.sec).reindex(out.index)
+    for k in AREAS:
+        out[k + '_90'] = out[k] / out.minutes * 90
+    out['mean_x'] = out.x_sum / out.touch
+    out['final3_share'] = out.final3 / out.touch
+    out['central_share'] = out.central / out.touch
+    out['pass_len'] = out.pass_len / out.pass_n.where(out.pass_n > 0)
+    # share of the team's touches while on the pitch (team touches scaled to his minutes)
+    tm = seg.groupby('contestantId').match_id.nunique()
+    tid = out.index.get_level_values('team_id')
+    out['team_share'] = out.touch / (team_touch.reindex(tid).values * out.minutes.values / (90 * tm.reindex(tid).values))
+    # percentiles among teammates (CIES: activity relative to teammates; 50 = team median)
+    out = out.reset_index()
+    names = a.drop_duplicates('player_id', keep='last').set_index('player_id').player
+    tnames = a.drop_duplicates('team_id').set_index('team_id').team
+    out['player'] = out.player_id.map(names)
+    out['team'] = out.team_id.map(tnames)
+    out = out[out.role_group != 'GK']
+    for k in AREAS:
+        col = []
+        for _, t in out.groupby('team_id'):
+            pool = np.sort(t.loc[t.minutes >= MIN_TEAM, k + '_90'].values)
+            v = t[k + '_90'].values
+            p = ((np.searchsorted(pool, v, 'left') + np.searchsorted(pool, v, 'right')) / 2 / max(len(pool), 1) * 100
+                 if len(pool) else np.full(len(v), np.nan))
+            col.append(pd.Series(p, index=t.index))
+        out[k + '_tm'] = pd.concat(col)
+    out.insert(0, 'season', season)
+    out.insert(0, 'league', key)
+    keep = (['league', 'season', 'player_id', 'player', 'team_id', 'team', 'role_group', 'role_share', 'minutes',
+             'matches', 'left_share', 'right_share', 'wb_share'] + [k + '_90' for k in AREAS] + [k + '_tm' for k in AREAS]
+            + ['mean_x', 'final3_share', 'central_share', 'pass_len', 'team_share'])
+    return out[keep]
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Step 2: KPI candidates per player-team-season (quality measures: rates, value, possession-adjusted volumes)
+DEF_TYPES = ['tackle', 'interception', 'clearance', 'shot_block', 'pass_block', 'recovery']
+PASS_TYPES = ['pass', 'cross']
+
+
+def kpis_season(key, season):
+    d = R / 'actions' / key / season
+    a = pd.read_csv(d / 'actions.csv.gz', low_memory=False,
+                    usecols=['match_id', 'action_id', 'team_id', 'player_id', 'type', 'result', 'bodypart',
+                             'x', 'y', 'end_x', 'end_y', 'duel_loser_id', 'xg_proxy'])
+    v = pd.read_csv(R / 'values' / key / season / 'values.csv.gz', usecols=['match_id', 'action_id', 'vaep',
+                                                                              'offensive', 'defensive'])
+    a = a.merge(v, on=['match_id', 'action_id'], how='left')
+    a = a.sort_values(['match_id', 'action_id']).reset_index(drop=True)
+    seg = pd.read_csv(d / 'segments.csv.gz')
+    T, ok = a.type, a.result == 'success'
+    # possession share per team-season from on-ball actions (touches, carries excluded)
+    tch = a[T != 'carry']
+    own = tch.groupby('team_id').size()
+    tot = tch.groupby('match_id').size()
+    tm_matches = tch.groupby('team_id').match_id.unique()
+    poss = pd.Series({t: own[t] / tot[m].sum() for t, m in tm_matches.items()})
+    a = a[a.player_id.notna()].copy()
+    T, ok = a.type, a.result == 'success'
+    prog = pd.Series(core.is_progressive(a.x, a.y, a.end_x, a.end_y), index=a.index).fillna(False).astype(bool)
+    plen = np.hypot((a.end_x - a.x) * 1.05, (a.end_y - a.y) * 0.68)
+    box_end = (a.end_x >= 83) & a.end_y.between(21.1, 78.9)
+    nxt = a.groupby('match_id')[['type', 'team_id', 'player_id', 'xg_proxy']].shift(-1)
+    key_pass = (T.isin(PASS_TYPES) & ok & nxt.type.isin(['shot', 'shot_freekick']) & (nxt.team_id == a.team_id)
+                & (nxt.player_id != a.player_id))
+    isp = T.isin(PASS_TYPES)
+    f = pd.DataFrame({
+        'player_id': a.player_id, 'team_id': a.team_id,
+        'vaep': a.vaep.fillna(0), 'def_vaep': np.where(T.isin(DEF_TYPES), a.vaep.fillna(0), 0),
+        'pass_vaep': np.where(isp, a.vaep.fillna(0), 0), 'carry_vaep': np.where(T.isin(['carry', 'take_on']), a.vaep.fillna(0), 0),
+        'tackles': T == 'tackle', 'tackles_won': (T == 'tackle') & ok, 'interceptions': T == 'interception',
+        'recoveries': T == 'recovery', 'recov_high': (T == 'recovery') & (a.x >= 50), 'blocks': T.isin(['shot_block', 'pass_block']),
+        'clearances': T == 'clearance', 'aerial_won': T == 'aerial', 'fouls': T == 'foul',
+        'cards': a.result.isin(['yellow_card', 'red_card']), 'bad_touch': T == 'bad_touch',
+        'passes': isp, 'passes_ok': isp & ok, 'prog': isp & prog, 'prog_ok': isp & prog & ok,
+        'long': isp & (plen >= 30), 'long_ok': isp & (plen >= 30) & ok,
+        'final3': isp & ok & (a.x < 66.7) & (a.end_x >= 66.7), 'box_entry': (isp | (T == 'carry')) & ok & box_end & (a.x < 83),
+        'carry_prog': (T == 'carry') & prog, 'take_ons': T == 'take_on', 'take_ons_won': (T == 'take_on') & ok,
+        'crosses': T == 'cross', 'crosses_ok': (T == 'cross') & ok, 'key_passes': key_pass,
+        'xa': np.where(key_pass, nxt.xg_proxy.fillna(0), 0.0)})
+    c = f.groupby(['player_id', 'team_id']).sum(numeric_only=True)
+    teams = a.groupby('match_id').team_id.unique()
+    lost = a[(T == 'aerial') & a.duel_loser_id.notna()]
+    if len(lost):
+        lt = [next((t for t in teams[m] if t != tm), None) for m, tm in zip(lost.match_id, lost.team_id)]
+        ll = lost.assign(lt=lt).groupby(['duel_loser_id', 'lt']).size()
+        ll.index.names = ['player_id', 'team_id']
+        c['aerial_lost'] = ll.reindex(c.index).fillna(0)
+    else:
+        c['aerial_lost'] = 0
+    ch = R / 'roles' / 'challenges' / f'{key}_{season}.csv'
+    dp = pd.read_csv(ch).set_index(['player_id', 'team_id']).dribbled_past if ch.exists() else pd.Series(dtype=float)
+    c['dribbled_past'] = dp.reindex(c.index).fillna(0)
+    pm = pd.read_csv(R / 'player_matches' / key / f'{season}.csv.gz', low_memory=False)
+    tcol = 'team_id' if 'team_id' in pm else None
+    if tcol:
+        cd = pm.groupby(['player_id', 'team_id']).clr_danger.sum()
+        c['clr_danger'] = cd.reindex(c.index).fillna(0)
+    m = seg.groupby(['playerId', 'contestantId']).sec.sum() / 60
+    m.index.names = ['player_id', 'team_id']
+    c['minutes'] = m.reindex(c.index)
+    c = c[c.minutes > 0]
+    p90 = 90 / c.minutes
+    tid = c.index.get_level_values('team_id')
+    padj = pd.Series(0.5 / (1 - poss.reindex(tid).values), index=c.index)   # defensive volume vs opponent possession
+    k = pd.DataFrame(index=c.index)
+    k['minutes'] = c.minutes
+    k['possession'] = poss.reindex(tid).values
+    # value
+    k['vaep_90'] = c.vaep * p90
+    k['def_vaep_90'] = c.def_vaep * p90
+    k['pass_vaep_90'] = c.pass_vaep * p90
+    k['carry_vaep_90'] = c.carry_vaep * p90
+    # defending
+    k['tackle_duel_pct'] = 100 * c.tackles_won / (c.tackles + c.dribbled_past).where(c.tackles + c.dribbled_past > 0)
+    k['dribbled_past_padj'] = c.dribbled_past * p90 * padj
+    k['tackles_won_padj'] = c.tackles_won * p90 * padj
+    k['interceptions_padj'] = c.interceptions * p90 * padj
+    k['recoveries_padj'] = c.recoveries * p90 * padj
+    k['recov_high_share'] = 100 * c.recov_high / c.recoveries.where(c.recoveries > 0)
+    k['blocks_padj'] = c.blocks * p90 * padj
+    k['clearances_padj'] = c.clearances * p90 * padj
+    if 'clr_danger' in c:
+        k['clr_danger_90'] = c.clr_danger * p90
+    k['aerial_pct'] = 100 * c.aerial_won / (c.aerial_won + c.aerial_lost).where(c.aerial_won + c.aerial_lost > 0)
+    k['aerials_won_90'] = c.aerial_won * p90
+    k['fouls_90'] = c.fouls * p90
+    k['cards_90'] = c.cards * p90
+    # ball
+    k['pass_pct'] = 100 * c.passes_ok / c.passes.where(c.passes > 0)
+    k['prog_passes_90'] = c.prog_ok * p90
+    k['prog_pass_pct'] = 100 * c.prog_ok / c.prog.where(c.prog > 0)
+    k['long_pass_pct'] = 100 * c.long_ok / c.long.where(c.long > 0)
+    k['final3_passes_90'] = c.final3 * p90
+    k['box_entries_90'] = c.box_entry * p90
+    k['prog_carries_90'] = c.carry_prog * p90
+    k['take_on_pct'] = 100 * c.take_ons_won / c.take_ons.where(c.take_ons > 0)
+    k['take_ons_won_90'] = c.take_ons_won * p90
+    k['cross_pct'] = 100 * c.crosses_ok / c.crosses.where(c.crosses > 0)
+    k['crosses_ok_90'] = c.crosses_ok * p90
+    k['key_passes_90'] = c.key_passes * p90
+    k['xa_90'] = c.xa * p90
+    k['bad_touch_90'] = c.bad_touch * p90
+    k = k.reset_index()
+    k.insert(0, 'season', season)
+    k.insert(0, 'league', key)
+    return k
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Step 3: FM-style roles and role scores (config: fmptool/rating/role_kpis.json, agreed 12 Dec 2026; replaces CIES)
+import json as _json  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+
+CFG = _json.loads((_Path(__file__).with_name('role_kpis.json')).read_text(encoding='utf-8'))
+EPS = 0.05               # per-90 floor in the log ratio
+RANK_MIN = 270           # minutes for a role score (as the season rating)
+REL = ['n_touch', 'n_prog_pass', 'n_long', 'n_prog_carry', 'n_box_entry', 'n_cross', 'n_take_on']
+
+
+def challenges_season(key, season):
+    """Opta challenges (typeId 45, dribbled past) per player-team from the raw events, cached by file times."""
+    import glob
+    import os
+    from fmptool import leagues
+    from fmptool.common import io
+    out = R / 'roles' / 'challenges' / f'{key}_{season}.csv'
+    files = sorted(glob.glob(os.path.join(leagues.season_dir(key, season), '*.parquet')))
+    if out.exists() and files and out.stat().st_mtime >= max(os.path.getmtime(f) for f in files):
+        return pd.read_csv(out)
+    rows = []
+    for f in files:
+        e, _ = io._read_one(f)
+        c = e.loc[e.typeId == 45, ['playerId', 'contestantId']]
+        if len(c):
+            rows.append(c.value_counts().rename('n').reset_index())
+    r = (pd.concat(rows).groupby(['playerId', 'contestantId']).n.sum().reset_index() if rows
+         else pd.DataFrame(columns=['playerId', 'contestantId', 'n']))
+    r.columns = ['player_id', 'team_id', 'dribbled_past']
+    out.parent.mkdir(parents=True, exist_ok=True)
+    r.to_csv(out, index=False)
+    return r
+
+
+def _gridsum(d, prefix, xs, ys):
+    return d[[f'{prefix}{i}_{j}' for i in xs for j in ys]].sum(axis=1)
+
+
+def fm_frame(feat, pool_min):
+    """FM-style roles for the CB and FB groups of one league season (rolesys.features_season)."""
+    d = feat.reset_index(drop=True)
+    played = d.groupby('team_id').matches.max()
+    tmin = (900 * np.minimum(1, played / 34)).clip(lower=270).reindex(d.team_id).values
+    p90 = d[REL].div(d.minutes, axis=0) * 90
+    tm = p90[d.minutes.values >= tmin].assign(team_id=d.team_id).groupby('team_id')[REL].mean()
+    rel = pd.DataFrame(np.log((p90.values + EPS) / (tm.reindex(d.team_id).values + EPS)),
+                       columns=['z_' + c[2:] for c in REL], index=d.index)
+    sh = pd.DataFrame({
+        's_wide_adv': d.n_touch_wide_adv / d.n_touch, 's_central_mid': d.n_touch_central_mid / d.n_touch,
+        's_final3': d.n_touch_final3 / d.n_touch, 's_opp_half': d.n_touch_opp_half / d.n_touch,
+        's_central_all': _gridsum(d, 't_', range(12), [0, 1]) / d.n_touch,
+        's_def_height': d.def_x_sum / d.n_def_step.where(d.n_def_step > 0),
+        's_aggr': (d.n_tackle + d.n_interception + d.n_foul) / (d.n_tackle + d.n_interception + d.n_foul + d.n_clear_head
+                                                                + d.n_clear_foot + d.n_block).replace(0, np.nan)},
+        index=d.index)
+    feats = pd.concat([rel, sh], axis=1)
+    reg = (d.minutes >= pool_min) & (d.role_share >= 0.6)
+    out = []
+    for group, g in CFG['groups'].items():
+        m = d.role_group == group
+        x = d[m].copy()
+        r = reg[m]
+        z = (feats[m] - feats[m][r].mean()) / feats[m][r].std()
+        sc = pd.DataFrame(index=x.index)
+        for role, spec in g['roles'].items():
+            v = z[spec['mean']].mean(axis=1)
+            if spec.get('negate'):
+                v = -v
+            if spec.get('gate'):
+                v = v.where(z[spec['gate'][0]] > spec['gate'][1])
+            if spec.get('only_outer3'):
+                v = v.where(x.outer3_share >= 0.5)
+            sc[role] = v
+        sc[g['standard']] = CFG['tau']
+        vals = sc.fillna(-99).values
+        o = np.argsort(-vals, axis=1)
+        names = np.array(sc.columns)
+        x['role'] = names[o[:, 0]]
+        x['near'] = names[o[:, 1]]
+        x['margin'] = np.take_along_axis(vals, o[:, :1], 1)[:, 0] - np.take_along_axis(vals, o[:, 1:2], 1)[:, 0]
+        style = z['z_cross'] - (z['z_prog_carry'] + z['z_take_on']) / 2
+        x['style'] = np.where(style > 0, 'Crossing', 'Carrying')
+        x['tag'] = np.where(x.role.isin(g.get('tagged', [])), x['style'], '')
+        oop = (z['s_def_height'] + z['s_aggr']) / 2
+        b = CFG['oop_band']
+        x['oop'] = np.where(oop >= b, 'Stopping', np.where(oop <= -b, 'Covering', 'Balanced'))
+        x['oop_score'] = oop
+        x['regular'] = r
+        out.append(x)
+    return pd.concat(out)
+
+
+def _kpi_list(role, style):
+    return CFG['kpis'].get(f'{role}|{style}') or CFG['kpis'][role]
+
+
+def role_scores(key, season, pool_min):
+    """Per player-team of the CB/FB groups: role, tag, nearest role, out-of-possession band, score for every role of
+    the group (wing roles in the player's own crossing / carrying variant), KPI values + percentiles of his role."""
+    from fmptool.rating import rolesys
+    challenges_season(key, season)
+    x = fm_frame(rolesys.features_season(key, season), pool_min)
+    kp = kpis_season(key, season).drop(columns=['minutes', 'possession'])
+    x = x.merge(kp, on=['league', 'season', 'player_id', 'team_id'], how='left')
+    low = set(CFG['low'])
+    out = {}
+    for group, g in CFG['groups'].items():
+        y = x[x.role_group == group].reset_index(drop=True)
+        pool = y[y.regular]
+        ks = sorted({k for name, v in CFG['kpis'].items() if name.split('|')[0] in g['order'] for k in v})
+        pct = {}
+        for k in ks:
+            p = np.sort(pool[k].dropna().values)
+            v = y[k].values.astype(float)
+            q = (np.searchsorted(p, v, 'left') + np.searchsorted(p, v, 'right')) / 2 / max(len(p), 1) * 100
+            pct[k] = np.where(np.isnan(v), np.nan, 100 - q if k in low else q)
+        for i, r in y.iterrows():
+            if r.minutes < RANK_MIN:
+                continue
+            scores = []
+            for role in g['order']:
+                vals = [pct[k][i] for k in _kpi_list(role, r['style']) if not np.isnan(pct[k][i])]
+                scores.append([role, int(round(np.mean(vals))) if vals else None])
+            mine = _kpi_list(r.role, r['style'])
+            out[(r.player_id, r.team_id)] = dict(
+                group=group, role=r.role, tag=r.tag, near=r.near, margin=round(float(r.margin), 2),
+                oop=r.oop, oop_score=None if pd.isna(r.oop_score) else round(float(r.oop_score), 2),
+                desc=CFG['descriptions'].get(r.role, ''), tag_desc=CFG['descriptions'].get(r.tag, ''),
+                oop_desc=CFG['descriptions'].get(r.oop, ''), scores=scores, pool=int(len(pool)), main_kpis=mine,
+                kpis=[[k, CFG['labels'].get(k, k), int(k in low), None if pd.isna(r[k]) else round(float(r[k]), 2),
+                       None if np.isnan(pct[k][i]) else int(round(pct[k][i]))] for k in mine])
+    return out

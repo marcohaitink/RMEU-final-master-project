@@ -1,0 +1,67 @@
+{
+  "_doc": "Role profiles (fmptool.rating.roles), FM-style (Football Manager 26 roles), agreed with Marco 12 Dec 2026 (replaces the CIES setup of 11-12 Dec). In-possession role = the specialist role with the highest score if it clears tau, otherwise the standard role; scores are z-composites (within the group in the league season) of team-relative activity (log ratio to the team average per 90) and location shares. Nearest role = second best. Wing roles get a Crossing / Carrying tag. Out of possession: Stopping / Balanced / Covering on defensive height + aggression share. Role score = mean percentile of the role's KPIs among the group's regulars in the league season (low = lower is better, flipped). Analysis: scripts/rating_train/roles_compare/fm2.py, kpi_lists.py.",
+  "tau": 0.5,
+  "oop_band": 0.35,
+  "groups": {
+    "CB": {
+      "standard": "Centre-Back",
+      "roles": {
+        "Ball-Playing CB": {"mean": ["z_prog_pass", "z_long"]},
+        "Advanced CB": {"mean": ["s_central_mid", "z_prog_carry"]},
+        "Overlapping CB": {"mean": ["s_wide_adv", "z_box_entry", "z_cross"], "only_outer3": true}
+      },
+      "order": ["Centre-Back", "Ball-Playing CB", "Advanced CB", "Overlapping CB"]
+    },
+    "FB": {
+      "standard": "Full-Back",
+      "roles": {
+        "Inside FB": {"mean": ["s_central_all", "s_central_mid"]},
+        "Advanced WB": {"mean": ["s_final3", "z_box_entry"], "gate": ["s_final3", 1.0]},
+        "Wing-Back": {"mean": ["s_final3", "z_cross", "z_take_on"]},
+        "Holding FB": {"mean": ["s_opp_half", "z_box_entry", "z_take_on"], "negate": true}
+      },
+      "tagged": ["Wing-Back", "Advanced WB"],
+      "order": ["Holding FB", "Full-Back", "Inside FB", "Wing-Back", "Advanced WB"]
+    }
+  },
+  "kpis": {
+    "Centre-Back": ["def_vaep_90", "clr_danger_90", "aerials_won_90", "aerial_pct", "interceptions_padj", "tackles_won_padj", "dribbled_past_padj"],
+    "Ball-Playing CB": ["pass_vaep_90", "prog_passes_90", "final3_passes_90", "long_pass_pct", "prog_pass_pct", "aerial_pct", "dribbled_past_padj"],
+    "Advanced CB": ["carry_vaep_90", "prog_carries_90", "pass_vaep_90", "prog_pass_pct", "recoveries_padj", "interceptions_padj", "dribbled_past_padj"],
+    "Overlapping CB": ["box_entries_90", "crosses_ok_90", "prog_carries_90", "take_ons_won_90", "carry_vaep_90", "tackles_won_padj", "dribbled_past_padj"],
+    "Holding FB": ["def_vaep_90", "tackles_won_padj", "interceptions_padj", "aerials_won_90", "clr_danger_90", "prog_passes_90", "dribbled_past_padj"],
+    "Full-Back": ["def_vaep_90", "tackles_won_padj", "interceptions_padj", "prog_passes_90", "final3_passes_90", "box_entries_90", "dribbled_past_padj"],
+    "Inside FB": ["pass_vaep_90", "prog_passes_90", "final3_passes_90", "prog_pass_pct", "recoveries_padj", "interceptions_padj", "dribbled_past_padj"],
+    "Wing-Back|Crossing": ["crosses_ok_90", "xa_90", "pass_vaep_90", "box_entries_90", "def_vaep_90", "tackles_won_padj", "dribbled_past_padj"],
+    "Wing-Back|Carrying": ["prog_carries_90", "take_ons_won_90", "carry_vaep_90", "box_entries_90", "def_vaep_90", "tackles_won_padj", "dribbled_past_padj"],
+    "Advanced WB|Crossing": ["crosses_ok_90", "xa_90", "key_passes_90", "pass_vaep_90", "box_entries_90", "tackles_won_padj", "dribbled_past_padj"],
+    "Advanced WB|Carrying": ["prog_carries_90", "take_ons_won_90", "carry_vaep_90", "box_entries_90", "key_passes_90", "tackles_won_padj", "dribbled_past_padj"]
+  },
+  "low": ["dribbled_past_padj", "fouls_90", "cards_90", "bad_touch_90"],
+  "labels": {
+    "def_vaep_90": "Defending value /90", "tackles_won_padj": "Tackles won /90 (poss.-adj.)",
+    "interceptions_padj": "Interceptions /90 (poss.-adj.)", "recoveries_padj": "Recoveries /90 (poss.-adj.)",
+    "clr_danger_90": "Clearance danger /90", "aerials_won_90": "Aerials won /90", "aerial_pct": "Aerial win %",
+    "dribbled_past_padj": "Dribbled past /90 (poss.-adj.)", "prog_passes_90": "Progressive passes /90",
+    "prog_pass_pct": "Progressive-pass accuracy %", "pass_vaep_90": "Passing value /90", "long_pass_pct": "Long-pass accuracy %",
+    "final3_passes_90": "Passes into final third /90", "prog_carries_90": "Progressive carries /90", "xa_90": "xA /90",
+    "key_passes_90": "Key passes /90", "box_entries_90": "Box entries /90", "crosses_ok_90": "Accurate crosses /90",
+    "take_ons_won_90": "Take-ons won /90", "carry_vaep_90": "Carrying value /90"
+  },
+  "descriptions": {
+    "Centre-Back": "Defends the box; little on-ball involvement beyond the team norm",
+    "Ball-Playing CB": "Breaks lines with progressive and long passes",
+    "Advanced CB": "Steps into midfield with the ball and carries it forward",
+    "Overlapping CB": "Outer centre-back of a back three who joins the attack in wide areas",
+    "Holding FB": "Stays back; rarely in the opponent half",
+    "Full-Back": "Balanced full-back",
+    "Inside FB": "Moves inside to help build up through the middle",
+    "Wing-Back": "Provides width high up the pitch",
+    "Advanced WB": "Plays like a wide midfielder; very high and into the box",
+    "Crossing": "creates mainly by crossing",
+    "Carrying": "creates mainly by carrying and dribbling",
+    "Stopping": "steps out to engage attackers early",
+    "Covering": "holds the line and defends deeper",
+    "Balanced": "neither clearly steps out nor drops off"
+  }
+}
