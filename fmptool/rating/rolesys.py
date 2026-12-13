@@ -32,7 +32,7 @@ def _grid(df, nx, ny, prefix, xcol='x', ycol='y'):
     return g.reindex(columns=cols, fill_value=0)
 
 
-def features_season(key, season):
+def features_season(key, season, match_ids=None):
     d = R / 'actions' / key / season
     a = pd.read_csv(d / 'actions.csv.gz', low_memory=False,
                     usecols=['match_id', 'action_id', 'team_id', 'team', 'player_id', 'player', 'is_gk', 'type', 'result',
@@ -40,6 +40,9 @@ def features_season(key, season):
     v = pd.read_csv(R / 'values' / key / season / 'values.csv.gz', usecols=['match_id', 'action_id', 'vaep'])
     a = a.merge(v, on=['match_id', 'action_id'], how='left').sort_values(['match_id', 'action_id']).reset_index(drop=True)
     seg = pd.read_csv(d / 'segments.csv.gz')
+    if match_ids is not None:                     # back-tests: a subset of the season's matches
+        a = a[a.match_id.isin(match_ids)].reset_index(drop=True)
+        seg = seg[seg.match_id.isin(match_ids)]
     teams = a.groupby('match_id').team_id.unique()
     a = a[a.player_id.notna() & ~a.is_gk.fillna(False).astype(bool)].copy()
     T, ok = a.type, a.result == 'success'
@@ -111,13 +114,15 @@ def features_season(key, season):
     return out
 
 
-def gk_features_season(key, season):
+def gk_features_season(key, season, match_ids=None):
     """Keepers per player-team-season: distribution, sweeping, cross claiming, shot-stopping (for the FM GK roles)."""
     d = R / 'actions' / key / season
     a = pd.read_csv(d / 'actions.csv.gz', low_memory=False,
                     usecols=['match_id', 'team_id', 'team', 'player_id', 'player', 'is_gk', 'type', 'result', 'x', 'y', 'end_x', 'end_y'])
     seg = pd.read_csv(d / 'segments.csv.gz')
     shots = pd.read_csv(R / 'shots' / key / season / 'shots.csv.gz', usecols=['match_id', 'keeper_id', 'goal', 'penalty', 'psxg', 'prevented'])
+    if match_ids is not None:
+        a, seg, shots = (t[t.match_id.isin(match_ids)] for t in (a, seg, shots))
     g = a[a.is_gk.fillna(False).astype(bool) & a.player_id.notna()].copy()
     T, ok = g.type, g.result == 'success'
     plen = np.hypot((g.end_x - g.x) * 1.05, (g.end_y - g.y) * 0.68)

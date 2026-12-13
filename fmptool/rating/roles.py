@@ -314,6 +314,44 @@ def _group_of(d):
     return np.select([am & (side >= 0.5), am, d.role_group == 'W'], ['WIDE', 'CM', 'WIDE'], d.role_group)
 
 
+def _sc_order(g):
+    """Column order of the role scores (ties go to the earlier column, as in the analysis)."""
+    cols = list(g['roles']) + [g['standard']]
+    if g.get('am_split'):
+        cols += [g['am_split']['outlet'][0], g['am_split']['creator'][0]]
+    return cols
+
+
+def _assign(x, group):
+    """Role, nearest role, margin, crossing/carrying tag and out-of-possession band from the stored scores
+    (sc|<role>, style_score, oop_score; keepers: buildup)."""
+    g = CFG['groups'][group]
+    x = x.copy()
+    if g.get('keeper'):
+        hi, lo = g['roles_hi_lo']
+        bu = x['buildup']
+        x['role'] = np.where(bu >= 0, hi, lo)
+        x['near'] = np.where(bu >= 0, lo, hi)
+        x['margin'] = bu.abs()
+        x['tag'] = ''
+        x['oop'] = ''
+        x['style'] = ''
+        return x
+    cols = _sc_order(g)
+    vals = x[['sc|' + c for c in cols]].fillna(-99).values
+    o = np.argsort(-vals, axis=1, kind='stable')
+    names = np.array(cols)
+    x['role'] = names[o[:, 0]]
+    x['near'] = names[o[:, 1]]
+    x['margin'] = np.take_along_axis(vals, o[:, :1], 1)[:, 0] - np.take_along_axis(vals, o[:, 1:2], 1)[:, 0]
+    x['style'] = np.where(x.style_score > 0, 'Crossing', 'Carrying')
+    x['tag'] = np.where(x.role.isin(g.get('tagged', [])), x['style'], '')
+    hi, lo = g['oop']['labels']
+    b = CFG['oop_band']
+    x['oop'] = np.where(x.oop_score >= b, hi, np.where(x.oop_score <= -b, lo, 'Balanced'))
+    return x
+
+
 def fm_frame(feat, pool_min):
     """FM-style roles for the outfield groups of one league season (rolesys.features_season)."""
     d, F = _features(feat.reset_index(drop=True))
@@ -350,22 +388,12 @@ def fm_frame(feat, pool_min):
                 sc[c] = np.where(am, np.nan, sc[c])
             sc[out_name] = np.where(am, np.where(dz > 0, 1.0 + dz, np.nan), np.nan)
             sc[cre_name] = np.where(am, np.where(dz > 0, 1.0, 1.0 - dz), np.nan)
-        vals = sc.fillna(-99).values
-        o = np.argsort(-vals, axis=1, kind='stable')
-        names = np.array(sc.columns)
-        x['role'] = names[o[:, 0]]
-        x['near'] = names[o[:, 1]]
-        x['margin'] = np.take_along_axis(vals, o[:, :1], 1)[:, 0] - np.take_along_axis(vals, o[:, 1:2], 1)[:, 0]
-        style = z['z_cross'] - (z['z_prog_carry'] + z['z_take_on']) / 2
-        x['style'] = np.where(style > 0, 'Crossing', 'Carrying')
-        x['tag'] = np.where(x.role.isin(g.get('tagged', [])), x['style'], '')
-        hi, lo = g['oop']['labels']
-        oop = _recipe(z, g['oop']['mean'])
-        b = CFG['oop_band']
-        x['oop'] = np.where(oop >= b, hi, np.where(oop <= -b, lo, 'Balanced'))
-        x['oop_score'] = oop
+        for c in sc:
+            x['sc|' + c] = sc[c]
+        x['style_score'] = z['z_cross'] - (z['z_prog_carry'] + z['z_take_on']) / 2
+        x['oop_score'] = _recipe(z, g['oop']['mean'])
         x['regular'] = r
-        out.append(x)
+        out.append(_assign(x, group))
     return pd.concat(out)
 
 
@@ -379,18 +407,12 @@ def gk_frame(gk, pool_min):
     r = x.minutes >= pool_min
     f = x[['long_share', 'open90', 'short_gk']]
     z = (f - f[r].mean()) / f[r].std()
-    bu = _recipe(z, g['buildup'])
-    hi, lo = g['roles_hi_lo']
-    x['role'] = np.where(bu >= 0, hi, lo)
-    x['near'] = np.where(bu >= 0, lo, hi)
-    x['margin'] = bu.abs()
-    x['tag'] = ''
-    x['oop'] = ''
+    x['buildup'] = _recipe(z, g['buildup'])
     x['oop_score'] = np.nan
-    x['style'] = ''
     x['regular'] = r
     x['grp'] = 'GK'
     x['role_share'] = 1.0
+    x = _assign(x, 'GK')
     # keeper KPIs
     x['ss_shrunk'] = 100 * x.gk_prevented_np / (x.gk_shots_np + 485)
     x['open_pass_pct'] = 100 * x.gk_open_pass_ok / x.gk_open_pass.where(x.gk_open_pass > 0)
@@ -400,6 +422,84 @@ def gk_frame(gk, pool_min):
     x['claim_rate'] = 100 * (x.gk_claim + x.gk_punch) / x.gk_crosses_faced.where(x.gk_crosses_faced > 0)
     x['claims_90'] = (x.gk_claim + x.gk_punch) / x.minutes * 90
     return x
+
+
+# --- blending with last season (Marco, 12 Dec 2026): below BLEND_MIN minutes the role-style scores are a minutes-
+# weighted mix of this season and last season (any of our leagues, same group); last season counts for at most
+# BLEND_MIN - this season's minutes, so its weight fades out at BLEND_MIN.
+BLEND_MIN = 900
+SCORE_COLS_EXTRA = ['style_score', 'oop_score', 'buildup']
+
+
+def _score_cols(df):
+    return [c for c in df.columns if c.startswith('sc|')] + [c for c in SCORE_COLS_EXTRA if c in df.columns]
+
+
+def frame_season(key, season, pool_min, cache=False):
+    """Role-score frame (outfield + keepers) of one league season; cached for completed seasons."""
+    from fmptool.rating import rolesys
+    dst = R / 'roles' / 'frames' / f'{key}_{season}.csv.gz'
+    src = R / 'actions' / key / season / 'actions.csv.gz'
+    if cache and dst.exists() and src.exists() and dst.stat().st_mtime >= src.stat().st_mtime:
+        return pd.read_csv(dst, low_memory=False)
+    x = pd.concat([fm_frame(rolesys.features_season(key, season), pool_min),
+                   gk_frame(rolesys.gk_features_season(key, season), pool_min)], ignore_index=True)
+    if cache:
+        keep = ['league', 'season', 'player_id', 'player', 'team_id', 'team', 'grp', 'role_group', 'minutes', 'role'] + _score_cols(x)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        x[keep].to_csv(dst, index=False)
+    return x
+
+
+def previous_season(season):
+    a, b = season.split('-')
+    return f'{int(a) - 1}-{int(b) - 1}'
+
+
+def previous_frames(season):
+    """Last season's role-score frames for all our leagues (cached)."""
+    from fmptool import leagues
+    prev = previous_season(season)
+    out = []
+    for lg in leagues.LEAGUES:
+        if (R / 'actions' / lg.key / prev / 'actions.csv.gz').exists():
+            out.append(frame_season(lg.key, prev, 900, cache=True))
+    return pd.concat(out, ignore_index=True) if out else pd.DataFrame()
+
+
+def blend(cur, prev, blend_min=BLEND_MIN):
+    """Re-assign roles of players under blend_min minutes from a minutes-weighted mix with last season's scores."""
+    cur = cur.copy()
+    cur['blend_prev_min'] = 0.0
+    if prev is None or not len(prev):
+        return cur
+    cols = [c for c in _score_cols(cur) if c in prev.columns]
+    pv = prev[['player_id', 'grp', 'minutes'] + cols].copy()
+    w = pv.minutes
+    agg = pv[cols].mul(w, axis=0).groupby([pv.player_id, pv.grp]).sum(min_count=1)
+    wsum = pv[cols].notna().mul(w, axis=0).groupby([pv.player_id, pv.grp]).sum()
+    pm = agg / wsum.replace(0, np.nan)
+    pmin = w.groupby([pv.player_id, pv.grp]).sum()
+    idx = pd.MultiIndex.from_arrays([cur.player_id, cur.grp])
+    prev_min = pmin.reindex(idx).fillna(0).values
+    wp = np.minimum(prev_min, np.maximum(0, blend_min - cur.minutes.values))
+    has = wp > 0
+    if not has.any():
+        return cur
+    P = pm.reindex(idx)
+    for c in cols:
+        a = cur[c].values.astype(float)
+        p = P[c].values.astype(float)
+        mix = (cur.minutes.values * a + wp * p) / (cur.minutes.values + wp)
+        cur[c] = np.where(has & ~np.isnan(a) & ~np.isnan(p), mix, a)      # role menu follows this season's slot
+    cur['blend_prev_min'] = np.where(has, wp, 0.0)
+    parts = []
+    for group in cur.grp.unique():
+        m = (cur.grp == group).values
+        sub = cur[m]
+        upd = _assign(sub[has[m]], group) if has[m].any() else sub.iloc[0:0]
+        parts.append(pd.concat([sub[~has[m]], upd]))
+    return pd.concat(parts).sort_index()
 
 
 def _kpi_list(role, style):
@@ -412,14 +512,15 @@ def role_scores(key, season, pool_min):
     from fmptool.rating import rolesys
     challenges_season(key, season)
     feat = rolesys.features_season(key, season)
-    x = fm_frame(feat, pool_min)
+    prev = previous_frames(season)
+    x = blend(fm_frame(feat, pool_min), prev)
     kp = kpis_season(key, season).drop(columns=['minutes', 'possession'])
     x = x.merge(kp, on=['league', 'season', 'player_id', 'team_id'], how='left')
     x['np_xg_90'] = x.xg / x.minutes * 90
     x['shots_90'] = x.n_shot / x.minutes * 90
     x['xg_per_shot'] = x.xg / x.n_shot.where(x.n_shot >= 5)
     x['box_touches_90'] = _gridsum(x, 't_', [10, 11], [0, 1]) / x.minutes * 90
-    gk = gk_frame(rolesys.gk_features_season(key, season), pool_min)
+    gk = blend(gk_frame(rolesys.gk_features_season(key, season), pool_min), prev)
     x = pd.concat([x, gk], ignore_index=True)
     low = set(CFG['low'])
     out = {}
@@ -448,6 +549,7 @@ def role_scores(key, season, pool_min):
                 oop=r.oop, oop_score=None if pd.isna(r.oop_score) else round(float(r.oop_score), 2),
                 desc=CFG['descriptions'].get(r.role, ''), tag_desc=CFG['descriptions'].get(r.tag, ''),
                 oop_desc=CFG['descriptions'].get(r.oop, ''), scores=scores, pool=int(len(pool)), main_kpis=mine,
+                blend_prev_min=int(round(r.get('blend_prev_min', 0) or 0)),
                 kpis=[[k, CFG['labels'].get(k, k), int(k in low), None if pd.isna(r[k]) else round(float(r[k]), 2),
                        None if np.isnan(pct[k][i]) else int(round(pct[k][i]))] for k in mine])
     return out

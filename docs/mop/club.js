@@ -96,9 +96,17 @@ function overview(){const t=DATA.teams[cur],s=t.season,sp=t.season_pct;const {pr
    `<div class="mrow"><div class="mhead"><span>${l}</span><span class="pill" style="color:${col(1,sp[k])};border-color:${col(1,sp[k])}">${s[k]}</span></div><div class="mc-bar"><i style="width:${sp[k]}%;background:${col(1,sp[k])}"></i></div></div>`).join('')}
   <div class="note">xG = own model, all shots incl. set pieces</div></div>
  <div class="mc-card"><h3>Most similar styles</h3>${t.similar.map(([n,v])=>pbar(n,v,0)).join('')}<div class="note">Closest clubs on the style dimensions (chance creation, ball winning and denial left out)</div></div>
- <div class="mc-card" style="grid-column:1/-1"><h3>Most used players</h3><div class="players">${t.players.map(p=>`<div class="pl"><div class="ph">${face(p.name)}</div><b>${p.name}</b><span class="tag">${p.role}</span> ${p.min}'</div>`).join('')}</div>
+ ${contribCard(t)}
+ <div class="mc-card usedp" style="grid-column:1/-1"><h3>Most used players</h3><div class="players">${t.players.map(p=>`<div class="pl"><div class="ph">${face(p.name)}</div><b>${p.name}</b><span class="tag">${p.role}</span> ${p.min}'</div>`).join('')}</div>
   <div class="note" style="margin-top:8px">Top 11 by league minutes · main role from Opta formation slots</div></div>
  <div class="mc-card" style="grid-column:1/-1"><h3>League table</h3>${tableHtml(around)}<a class="link" onclick="tab('tb')" href="#">View more →</a></div></div>`}
+function contribCard(t){const C=t.ratings&&t.ratings.contrib;if(!C||!C.length)return '';
+ const top=C.slice(0,5),mx=Math.max(...top.map(c=>c[1]+c[2]))||1;
+ return `<div class="mc-card gacard"><h3>Goal contributions</h3>${top.map(([n,g,a,pen])=>`<div class="ga">
+  <div class="gaface">${face(n)}</div><div class="gamain"><div class="gahead"><span class="ganame">${plink(t,n)}</span><span class="gatot">${g+a}</span></div>
+  <div class="gabar"><i class="g" style="width:${g/mx*100}%"></i><i class="a" style="width:${a/mx*100}%"></i></div>
+  <div class="gasub">${g} goal${g===1?'':'s'}${pen?` (${pen} pen)`:''} · ${a} assist${a===1?'':'s'}</div></div></div>`).join('')}
+  <div class="note"><span class="gakey g"></span> goals <span class="gakey a"></span> assists · ${DATA.league_name} only, Opta's goal and assist tags (own goals excluded)</div></div>`}
 function tableHtml(rows){return `<table><tr><th>#</th><th>Club</th><th>MP</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th><th>Form</th></tr>`+
  rows.map(r=>`<tr class="${r.key===cur?'me':''}"><td>${r.rank}</td><td><div class="mt"><img src="${logoOf(r.key)}">${r.name}</div></td><td>${r.mp}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf}</td><td>${r.ga}</td><td>${r.gd>0?'+':''}${r.gd}</td><td><b>${r.pts}</b></td><td>${form(r.form)}</td></tr>`).join('')+'</table>'}
 function matches(){const t=DATA.teams[cur];$('mt').innerHTML=`<div class="mc-card"><h3>Matches · ${DATA.league_name} ${DATA.season_label}</h3><table><tr><th>GW</th><th>Date</th><th></th><th>Opponent</th><th>Score</th><th></th><th>Team rating</th></tr>`+

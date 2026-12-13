@@ -181,8 +181,22 @@ def club_ratings(key, season, team):
         matches[date] = dict(team=r(np.average(g.rating, weights=g.minutes), 2),
                              players=[[x.player, x.role_group, int(round(x.minutes)), r(x.rating, 1), int(bool(x.starter))]
                                       for x in g.itertuples()])
+    contrib = []                                          # goal contributions (Opta's own goal / assist tags)
+    try:
+        from fmptool.rating import contrib as rcontrib
+        cg = rcontrib.contributions(key, season)
+        tid = mr.loc[mr.team == team, 'team_id'].iloc[0] if 'team_id' in mr and (mr.team == team).any() else None
+        cg = cg[cg.team_id == tid] if tid is not None else cg.iloc[0:0]
+        nm = st.drop_duplicates('player_id').set_index('player_id').player
+        mins = st.drop_duplicates('player_id').set_index('player_id').minutes
+        cg = cg.assign(ga=cg.goals + cg.assists).query('ga > 0').sort_values(['ga', 'goals'], ascending=False)
+        contrib = [[nm.get(c.player_id, c.player), int(c.goals), int(c.assists), int(c.pen_goals),
+                    int(round(mins.get(c.player_id, 0)))] for c in cg.itertuples()]
+    except Exception as ex:                               # never block the site on this card
+        print('goal contributions skipped:', ex)
     return dict(scale='Match rating 3-10 (6.78 = average); season rating from value per 90, shrunk by reliability; '
-                      'percentile within the league role (regulars only)', players=players, matches=matches)
+                      'percentile within the league role (regulars only)', players=players, matches=matches,
+                contrib=contrib)
 
 
 def build_league(key, season=None, images=True, log=print, europe=None):

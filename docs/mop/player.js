@@ -63,7 +63,7 @@ function roleCard(){const R=P.role_profile;if(!R)return '';const G=R.group_label
  return `<div class="mc-card role" style="margin-top:14px"><h3>Role profile</h3>
   <div class="rhead">${chip(R.role,'main')}${chip(R.tag)}${R.oop?chip('Out of possession: '+R.oop,'oop'):''}</div>
   <p class="rdesc"><b>${R.role}</b>: ${R.desc}${R.tag?`, ${R.tag_desc}`:''}.${oopTxt}
-   Nearest other role: <b>${R.near}</b> <span class="muted">(${close})</span>.</p>
+   Nearest other role: <b>${R.near}</b> <span class="muted">(${close})</span>.${R.blend_prev_min?` <span class="muted">The role also draws on ${R.blend_prev_min} minutes from last season until he reaches 900 minutes this season.</span>`:''}</p>
   <div class="grid2 rgrid2"><div><h4>Score in each role</h4>${sc}<div class="note">Mean percentile of each role's KPIs among ${L.league_name} regular ${G} (${R.pool})${R.group==='FB'?'; wing roles in his '+(R.tag||'own').toLowerCase()+' variant':''}</div></div>
   <div><h4>${R.role}${R.tag?' ('+R.tag.toLowerCase()+')':''} KPIs</h4><table class="rk">${R.kpis.map(([k,lab,low,v,p])=>`<tr><td>${lab}${low?' <span class="muted">↓</span>':''}</td><td>${fmtN(v)}</td><td style="width:42%"><div class="pbar" style="margin:0"><div class="mc-bar"><i style="width:${p??0}%;background:${pctCol(p)}"></i></div><span class="pv">${p==null?'–':ordn(p)}</span></div></td></tr>`).join('')}</table></div></div>
   <div class="note">${R.group==='GK'?"Keeper role from Opta events: involvement in build-up (open-play passes, short goal kicks vs long balls), compared within goalkeepers":"Roles after Football Manager 26's role definitions, inferred from Opta events: activity relative to the team and where on the pitch it happens, compared within "+G}</div></div>`}

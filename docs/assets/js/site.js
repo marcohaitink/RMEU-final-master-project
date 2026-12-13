@@ -6,7 +6,7 @@ const SITE = {
   tagline: 'From playing model to squad decisions',
   season: 'Serie A 2026/27',
   dataThrough: 'Matchweek 14',
-  updated: '12 Dec 2026',
+  updated: '13 Dec 2026',
   source: 'Opta event data via Scoresway',
 };
 
