@@ -151,7 +151,9 @@ CATS90 = ['shooting', 'passing', 'dribbling', 'defending', 'goalkeeping', 'finis
 
 
 BREAKDOWN = ['shooting', 'passing', 'dribbling', 'defending', 'goalkeeping', 'total', 'pct', 'xg', 'shots', 'goals', 'xa',
-             'assists', 'conceded', 'psxg_faced', 'errors', 'err_n', 'err_goal_n', 'dp_n']
+             'assists', 'conceded', 'psxg_faced', 'errors', 'err_n', 'err_goal_n', 'dp_n', 'goals_conceded', 'ga_on',
+             'takeon_won_n', 'takeon_lost_n', 'disp_n', 'foul_won_n', 'tackle_won_n', 'tackle_lost_n', 'aerial_won_n',
+             'aerial_lost_n', 'foul_comm_n', 'yellow_n', 'red_n', 'pen_foul_n']
 
 
 def breakdown(x):
@@ -163,7 +165,8 @@ def breakdown(x):
     err = -(C.ERR_XG_W * g('err_xg') + C.ERR_GOAL_W * g('err_goal_term'))
     v = [x.shooting_m, x.passing + C.AST_W * (x.ast_goal or 0), x.dribbling, x.defending, x.goalkeeping_m, x.total,
          x.match_pct, x.xg, x.shots, x.goals, x.xa, x.assists, x.goals_conceded, x.psxg_faced, err, g('err_n'),
-         g('err_goal_n'), g('dp_n')]
+         g('err_goal_n'), g('dp_n'), g('ga_cost'), g('ga_on')] + [g(k) for k in ['takeon_won_n', 'takeon_lost_n', 'disp_n',
+         'foul_won_n', 'tackle_won_n', 'tackle_lost_n', 'aerial_won_n', 'aerial_lost_n', 'foul_comm_n', 'yellow_n', 'red_n', 'pen_foul_n']]
     return [None if pd.isna(a) else round(float(a), 3) for a in v]
 
 

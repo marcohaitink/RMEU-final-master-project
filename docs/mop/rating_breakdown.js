@@ -4,7 +4,7 @@
    player's match value and a typical one; that gap's percentile among the role's matches gives the rating. */
 (function(){
 const ROLE={GK:'goalkeeper',CB:'centre-back',FB:'full-back',DM:'defensive midfielder',CM:'central midfielder',AM:'attacking midfielder',W:'winger',ST:'striker'};
-const CATS=[['Shooting','shooting','shooting_m'],['Passing','passing','passing_m'],['Dribbling','dribbling','dribbling'],['Defending','defending','defending'],['Goalkeeping','goalkeeping','goalkeeping_m'],['Errors','errors','errors']];
+const CATS=[['Shooting','shooting','shooting_m'],['Passing','passing','passing_m'],['Dribbling','dribbling','dribbling'],['Defending','defending','defending'],['Goalkeeping','goalkeeping','goalkeeping_m'],['Errors','errors','errors'],['Goals conceded','goals_conceded','goals_conceded']];
 const SCALE=0.4;   // bar half-width in VAEP goals; longer bars are clipped and keep their number
 const rcls=v=>v<6?'rb1':v<6.5?'rb2':v<7?'rb3':v<8?'rb4':'rb5';
 const f2=v=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(2);
@@ -43,7 +43,9 @@ window.rbOpen=function(o){injectCss();close();
  const cats=CATS.filter(([,k])=>(k!=='goalkeeping'||o.role==='GK')&&(k!=='errors'||B.err_n>0)).map(([lab,k,tk])=>[lab,(B[k]||0)-(T[tk]||0),k]);
  const sup={shooting:B.shots?`${pl(B.goals||0,'goal')} · ${pl(B.shots,'shot')} · xG ${(B.xg||0).toFixed(2)}`:'',
             passing:(B.assists||B.xa)?`${pl(B.assists||0,'assist')} · xA ${(B.xa||0).toFixed(2)}`:'',
-            defending:B.dp_n?`dribbled past ${B.dp_n===1?'once':B.dp_n+' times'}`:'',
+            dribbling:[(B.takeon_won_n||B.takeon_lost_n)?`take-ons ${B.takeon_won_n||0}/${(B.takeon_won_n||0)+(B.takeon_lost_n||0)}`:'',B.disp_n?`dispossessed ${B.disp_n}`:'',B.foul_won_n?`${pl(B.foul_won_n,'foul')} won`:''].filter(Boolean).join(' · '),
+            defending:[(B.tackle_won_n||B.tackle_lost_n)?`tackles won ${B.tackle_won_n||0}/${(B.tackle_won_n||0)+(B.tackle_lost_n||0)}`:'',(B.aerial_won_n||B.aerial_lost_n)?`aerials ${B.aerial_won_n||0}/${(B.aerial_won_n||0)+(B.aerial_lost_n||0)}`:'',B.dp_n?`dribbled past ${B.dp_n===1?'once':B.dp_n+' times'}`:'',B.foul_comm_n?`${pl(B.foul_comm_n,'foul')}`:'',B.pen_foul_n?(B.pen_foul_n===1?'gave away a penalty':`gave away ${B.pen_foul_n} penalties`):'',B.yellow_n?'yellow card':'',B.red_n?'red card':''].filter(Boolean).join(' · '),
+            goals_conceded:`${B.ga_on?pl(B.ga_on,'goal'):'no goals'} conceded while on the pitch`,
             errors:B.err_n?`${pl(B.err_n,'error')} leading to ${B.err_goal_n?(B.err_goal_n===B.err_n?(B.err_n===1?'a goal':'goals'):`a shot or goal (${B.err_goal_n} goal${B.err_goal_n===1?'':'s'})`):(B.err_n===1?'a shot':'shots')}`:'',
             goalkeeping:o.role==='GK'?`${pl(B.conceded||0,'goal')} conceded · post-shot xG faced ${(B.psxg_faced||0).toFixed(2)}`:''};
  const rows=cats.map(([lab,d,k])=>{const w=Math.min(Math.abs(d),SCALE)/SCALE*50;
@@ -59,7 +61,7 @@ window.rbOpen=function(o){injectCss();close();
   <div class="rbx-axis"><span>Impact</span><span><b>−</b><b>0</b><b>+</b></span><span></span></div>${rows}
   <div class="rbx-chain">Match value <b>${(B.total||0).toFixed(2)}</b> vs a typical ${rn} match <b>${(T.total||0).toFixed(2)}</b> (<b>${f2(gap)}</b>)
    ${pct!=null?` → better than <b>${pct}%</b> of ${rn} matches`:''} → <b>${Number(o.rating).toFixed(1)}</b></div>
-  <div class="rbx-note">Impact = the player's value in each category minus a typical (median-rated) ${rn} match, in goals added (VAEP: change in the chance of scoring minus the chance of conceding). Shooting includes goals and misses, passing the assist bonus; defending includes the clearance bonus and a charge for being dribbled past; errors (Opta) cost half the xG of the shot they led to, more when it was a goal. ${o.league||''} matches only.</div></div></div>`;
+  <div class="rbx-note">Impact = the player's value in each category minus a typical (median-rated) ${rn} match, in goals added (VAEP: change in the chance of scoring minus the chance of conceding). Shooting includes goals and misses, passing the assist bonus; dribbling counts take-ons, dispossessions and fouls won; defending counts tackles, aerials, clearances, being dribbled past, fouls and cards; errors cost part of the shot they led to; goals conceded while he was on the pitch count most for defenders and keepers. Weights fitted to SofaScore's ratings. ${o.league||''} matches only.</div></div></div>`;
  back.addEventListener('click',e=>{if(e.target===back||e.target.closest('.rbx-x'))close()});
  document.addEventListener('keydown',esc);document.body.appendChild(back)};
 })();
