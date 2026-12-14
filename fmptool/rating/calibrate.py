@@ -1,6 +1,6 @@
 """Player rating, step 4b: calibration and ratings (pure pandas/numpy + statistics.NormalDist).
 
-Match value    = base (+ xG share, xA share, clearance danger, - dribbled past: with_xg_share) - errors (ERR_XG_W x xG + ERR_GOAL_W x (1 - xG)) + AST_W * ast_goal + fin_goals + MISS_W * fin_misses + ss_saves + CONC_W * ss_conceded   (aggregate.py columns)
+Match value    = base (+ xG share, xA share, clearance danger, - dribbled past, + duel / discipline events, + goals conceded on the pitch: with_xg_share) - errors (ERR_XG_W x xG + ERR_GOAL_W x (1 - xG)) + AST_W * ast_goal + fin_goals + MISS_W * fin_misses + ss_saves + CONC_W * ss_conceded   (aggregate.py columns)
                  Positive outcomes (goals, saves) count in full, negative ones (misses, goals conceded) at MISS_W /
                  CONC_W (0.5): a match rating describes the match, but a miss or a conceded goal is mostly chance
                  quality (already in shot creation / the defence) - the SofaScore check (11 Dec) pointed the same way.
@@ -33,10 +33,21 @@ XA_SHARE = 0.5     # the assister's share of the chance he set up (xG of the sho
 DP_W = 1.0         # dribbled past (Opta 45): the beaten player is charged the value of the take-on (errors.py)
 ERR_XG_W = 0.5     # error (Opta 51): charged ERR_XG_W x xG of the shot it led to ...
 ERR_GOAL_W = 0.25  # ... plus ERR_GOAL_W x (1 - xG) when that shot was a goal (tuned on the 665 SofaScore pairs, 14 Dec)
+# Events the action tables leave out (duels.py, raw Opta events), goals added per event; fitted together with the
+# scale above on the SofaScore 2026/27 top-five training matches (491 matches, 14,809 player-matches); held-out 210
+# matches: r 0.714 -> 0.834, MAE 0.383 -> 0.253 (version B, Marco 14 Dec: "as close to SofaScore as possible").
+# Counted in dribbling / defending and in the season value too (season y2y 0.451 -> 0.482).
+EVENT_W = {'disp_n': -0.0607, 'foul_won_n': 0.1044, 'takeon_won_n': 0.1236, 'takeon_lost_n': -0.0405,          # dribbling
+           'foul_comm_n': -0.0691, 'yellow_n': -0.0453, 'red_n': -0.9154, 'tackle_won_n': 0.1135,             # defending
+           'tackle_lost_n': 0.0219, 'aerial_won_n': 0.078, 'aerial_lost_n': -0.0542}
+DRIB_EVENTS = ['disp_n', 'foul_won_n', 'takeon_won_n', 'takeon_lost_n']
+# goals the team conceded while the player was on the pitch (team-defence term, like SofaScore's), per goal
+GA_W = {'CB': -0.221, 'FB': -0.221, 'DM': -0.221, 'GK': -0.1638}
+GA_W_OTHER = -0.0726
 AST_W = 0.5        # match rating only: the assister's share of a goal's outcome (1 - xG)
 CLR_W = 1.0        # clearances: credit = CLR_W x P(concede) just before (danger faced); set from the SofaScore pairs
-CENTER, SD_LO, SD_HI = 6.78, 0.48, 0.79     # quantile-matched to SofaScore (66 Serie A 2026/27 starters, 11 Dec)
-TAIL_Z, TAIL_SD = 2.0, 1.15                  # heavier top tail: 95th pct ~8.6, a 10 at z ~3.4 (~1 in 3,000)
+CENTER, SD_LO, SD_HI = 6.755, 0.357, 0.660  # fitted to SofaScore (rating_original) on 14,809 top-five player-matches (14 Dec)
+TAIL_Z, TAIL_SD = 2.0, 1.353                 # heavier top tail: 95th pct ~8.6, a 10 at z ~3.4 (~1 in 3,000)
 SEASON_MEAN, SEASON_SD = 6.8, 0.40
 MIN_MATCH_MIN = 10
 REF_SEASONS = ['2021-2022', '2022-2023', '2023-2024', '2024-2025']
@@ -77,10 +88,18 @@ def with_xg_share(pm):
     # season value alike; errors are an outcome term like misses / goals conceded: match rating only (match_value)
     dp = DP_W * pm.dp_val.fillna(0) if 'dp_val' in pm else 0.0
     pm['dp_cost'] = dp
+    # raw-event duels / discipline (duels.counts, attached by scripts/rating_ratings.py) and goals conceded on the pitch
+    ev_dr = ev_df = ga = 0.0
+    if 'disp_n' in pm:
+        ev_dr = sum(EVENT_W[k] * pm[k].fillna(0) for k in DRIB_EVENTS)
+        ev_df = sum(w * pm[k].fillna(0) for k, w in EVENT_W.items() if k not in DRIB_EVENTS)
+        ga = pm.ga_on.fillna(0) * pm.role_group.map(GA_W).fillna(GA_W_OTHER)
+    pm['ev_dribbling'], pm['ev_defending'], pm['ga_cost'] = ev_dr, ev_df, ga
     pm['shooting'] = pm.shooting + add_sh
     pm['passing'] = pm.passing + add_pa
-    pm['defending'] = pm.defending + add_df - dp
-    pm['base'] = pm.base + add_sh + add_pa + add_df - dp
+    pm['dribbling'] = pm.dribbling + ev_dr
+    pm['defending'] = pm.defending + add_df - dp + ev_df
+    pm['base'] = pm.base + add_sh + add_pa + add_df - dp + ev_dr + ev_df + ga
     return pm
 
 
@@ -191,7 +210,7 @@ def fit(pm):
                         mean_90=float(np.average(big.base_90, weights=big.minutes)), **rel[r])
     cal = dict(levels=LEVELS.tolist(), roles=roles, finishing=fin, gk_actions_per_90=gk_rate, gk_mean_value=gk_mean,
                params=dict(MISS_W=MISS_W, CONC_W=CONC_W, XG_SHARE=XG_SHARE, XA_SHARE=XA_SHARE, AST_W=AST_W,
-                           CLR_W=CLR_W, DP_W=DP_W, ERR_XG_W=ERR_XG_W, ERR_GOAL_W=ERR_GOAL_W, CENTER=CENTER, SD_LO=SD_LO, SD_HI=SD_HI, TAIL_Z=TAIL_Z,
+                           CLR_W=CLR_W, DP_W=DP_W, EVENT_W=EVENT_W, GA_W=GA_W, GA_W_OTHER=GA_W_OTHER, ERR_XG_W=ERR_XG_W, ERR_GOAL_W=ERR_GOAL_W, CENTER=CENTER, SD_LO=SD_LO, SD_HI=SD_HI, TAIL_Z=TAIL_Z,
                            TAIL_SD=TAIL_SD,
                            SEASON_MEAN=SEASON_MEAN, SEASON_SD=SEASON_SD, MIN_MATCH_MIN=MIN_MATCH_MIN,
                            REF_SEASONS=REF_SEASONS, SEASON_REF_MIN=SEASON_REF_MIN, KEEPER_SHOTS_K=KEEPER_SHOTS_K))

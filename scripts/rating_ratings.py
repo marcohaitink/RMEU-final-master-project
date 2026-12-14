@@ -39,6 +39,13 @@ def main():
                   ignore_index=True)
     pm = pm.merge(T, on=['match_id', 'player_id'], how='left')
     pm[errors.TERMS] = pm[errors.TERMS].fillna(0)
+    # duels / discipline and goals conceded on the pitch from the raw events (fmptool.rating.duels, cached per season)
+    from fmptool.rating import duels
+    D = pd.concat([duels.counts(lg, s) for lg, s in pm[['league', 'season']].drop_duplicates().itertuples(index=False)],
+                  ignore_index=True).drop(columns='team_id')
+    D = D.groupby(['match_id', 'player_id'], as_index=False)[duels.COLS].sum()
+    pm = pm.merge(D, on=['match_id', 'player_id'], how='left')
+    pm[duels.COLS] = pm[duels.COLS].fillna(0)
     print('player-matches', len(pm), round(time.time() - t0), 's', flush=True)
     if a.refit or not CAL.exists():
         cal = cb.fit(pm); CAL.write_text(json.dumps(cal))
