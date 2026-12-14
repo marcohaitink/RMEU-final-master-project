@@ -43,12 +43,14 @@ const RB=v=>v==null?'':`<span class="rb ${v<6?'rb1':v<6.5?'rb2':v<7?'rb3':v<8?'r
 const pslug=s=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x00-\x7f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 function plink(t,name,inner){return t.ratings&&t.ratings.players[name]?`<a class="plink" href="player.html#${DATA.league}/${DATA.season}/${t.slug}/${pslug(name)}">${inner||name}</a>`:(inner||name)}
 function xiRate(t,name){const R=t.ratings&&t.ratings.players[name];return R&&R.avg?`<span class="xir" title="average match rating this season (${R.apps} rated matches)">${RB(R.avg)}</span>`:''}
+function rbClub(date,i){const t=DATA.teams[cur],R=t.ratings,M=R&&R.matches[date];if(!M||!window.rbOpen)return;const p=M.players[i],mt=t.matches.find(x=>x.date===date)||{};
+ rbOpen({name:p[0],face:face(p[0]),role:p[1],minutes:p[2],rating:p[3],row:p[5],cols:R.breakdown_cols,typical:R.typical,date,opp:mt.opp,ha:mt.ha,score:mt.score,league:DATA.league_name})}
 function rcell(t,name){const R=t.ratings&&t.ratings.players[name];if(!R||!R.ranked)return '<span class="muted">–</span>';
  const tip=`Season rating ${R.rating} · ${R.pct!=null?ordn(R.pct)+' percentile of '+R.pool+' '+DATA.league_name+' '+R.role+' regulars':'no percentile yet'} · reliability ${R.rel} · average match rating ${R.avg}`;
  return `<span title="${tip}">${RB(R.rating)}${R.pct!=null?`<span class="rpct">${ordn(R.pct)} · ${R.role}</span>`:''}</span>`}
 function mdet(t,m){const M=t.ratings&&t.ratings.matches[m.date];if(!M)return '';
- return `<tr class="mdet" id="md-${m.date}" style="display:none"><td></td><td colspan="6"><div class="rgrid">`+M.players.map(([n,r,mi,v,st])=>
-  `<div class="rp${st?'':' sub'}">${RB(v)}<b>${plink(t,n)}</b><span class="tag">${r}</span><span class="muted">${mi}'</span></div>`).join('')+
+ return `<tr class="mdet" id="md-${m.date}" style="display:none"><td></td><td colspan="6"><div class="rgrid">`+M.players.map(([n,r,mi,v,st],i)=>
+  `<div class="rp${st?'':' sub'}"><span class="rbclick" title="Rating breakdown" onclick="rbClub('${m.date}',${i})">${RB(v)}</span><b>${plink(t,n)}</b><span class="tag">${r}</span><span class="muted">${mi}'</span></div>`).join('')+
   `</div><div class="note">Match ratings 3–10 (6.8 ≈ average) · starters first · players with ≥ 10 minutes</div></td></tr>`}
 function togM(d){const e=document.getElementById('md-'+d);if(e)e.style.display=e.style.display==='none'?'':'none'}
 function roster(){const t=DATA.teams[cur],R=t.roster;

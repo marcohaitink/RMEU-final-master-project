@@ -150,6 +150,20 @@ RATINGS = paths.OUTPUTS / 'rating' / 'ratings'
 CATS90 = ['shooting', 'passing', 'dribbling', 'defending', 'goalkeeping', 'finishing', 'shot_stopping']
 
 
+BREAKDOWN = ['shooting', 'passing', 'dribbling', 'defending', 'goalkeeping', 'total', 'pct', 'xg', 'shots', 'goals', 'xa',
+             'assists', 'conceded', 'psxg_faced']
+
+
+def breakdown(x):
+    """Rating breakdown of one player-match (BREAKDOWN order): category values as used in the match value
+    (shooting incl. goal / miss terms, passing incl. the assist bonus), total, percentile within the role, and a few
+    supporting numbers."""
+    from fmptool.rating import calibrate as C
+    v = [x.shooting_m, x.passing + C.AST_W * (x.ast_goal or 0), x.dribbling, x.defending, x.goalkeeping_m, x.total,
+         x.match_pct, x.xg, x.shots, x.goals, x.xa, x.assists, x.goals_conceded, x.psxg_faced]
+    return [None if pd.isna(a) else round(float(a), 3) for a in v]
+
+
 def club_ratings(key, season, team):
     """Player ratings for one club (fmptool.rating; scripts/rating_ratings.py): season rating + percentile within the
     league role, last 5 match ratings, and every match's ratings by date. None when the ratings are not built."""
@@ -179,8 +193,8 @@ def club_ratings(key, season, team):
     for date, g in rated[rated.team == team].groupby('date'):
         g = g.sort_values(['starter', 'minutes'], ascending=False)
         matches[date] = dict(team=r(np.average(g.rating, weights=g.minutes), 2),
-                             players=[[x.player, x.role_group, int(round(x.minutes)), r(x.rating, 1), int(bool(x.starter))]
-                                      for x in g.itertuples()])
+                             players=[[x.player, x.role_group, int(round(x.minutes)), r(x.rating, 1), int(bool(x.starter)),
+                                       breakdown(x)] for x in g.itertuples()])
     contrib = []                                          # goal contributions (Opta's own goal / assist tags)
     try:
         from fmptool.rating import contrib as rcontrib
@@ -194,9 +208,11 @@ def club_ratings(key, season, team):
                     int(round(mins.get(c.player_id, 0)))] for c in cg.itertuples()]
     except Exception as ex:                               # never block the site on this card
         print('goal contributions skipped:', ex)
+    typ = RATINGS.parent / 'models' / 'role_typical_match.json'
+    typical = json.loads(typ.read_text())['roles'] if typ.exists() else {}
     return dict(scale='Match rating 3-10 (6.78 = average); season rating from value per 90, shrunk by reliability; '
                       'percentile within the league role (regulars only)', players=players, matches=matches,
-                contrib=contrib)
+                contrib=contrib, typical=typical, breakdown_cols=BREAKDOWN)
 
 
 def build_league(key, season=None, images=True, log=print, europe=None):

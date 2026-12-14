@@ -38,6 +38,9 @@ function header(){const b=P.bio||{},a=age(b.birth_date);document.title=`${P.name
   ['Foot',b.foot],['Shirt',b.shirt?'#'+Math.round(b.shirt):null],['Position (Opta)',b.position]].map(([k,v])=>`<div><dt>${k}</dt><dd>${v??'–'}</dd></div>`).join('')+
   `</div><div class="prev"><b>Positions played</b> (formation roles, minutes)<div class="chips">${pos||'–'}</div></div>`}
 
+function rbCell(date,v){return RT&&RT.matches[date]&&v!=null?`<span class="rbclick" title="Rating breakdown" onclick="rbPlayer('${date}')">${RB(v)}</span>`:RB(v)}
+function rbPlayer(date){const M=RT&&RT.matches[date];if(!M||!window.rbOpen)return;const p=M.players.find(x=>x[0]===P.name);if(!p)return;const mt=C.matches.find(x=>x.date===date)||{};
+ rbOpen({name:P.name,face:$('pl-face').innerHTML,role:p[1],minutes:p[2],rating:p[3],row:p[5],cols:RT.breakdown_cols,typical:RT.typical,date,opp:mt.opp,ha:mt.ha,score:mt.score,league:L.league_name})}
 function trend(){const M=P.league_matches.filter(m=>m[4]!=null);if(!M.length)return '<div class="note">No rated matches yet.</div>';
  const W=640,H=170,pad=26,bw=Math.min(26,(W-pad*2)/M.length-4),y=v=>H-18-(v-3)/7*(H-32);
  const roll=M.map((m,i)=>{const s=M.slice(Math.max(0,i-4),i+1);return s.reduce((a,x)=>a+x[4],0)/s.length});
@@ -49,7 +52,7 @@ function trend(){const M=P.league_matches.filter(m=>m[4]!=null);if(!M.length)ret
  return g+`</svg><div class="note">League matches · bar = match rating (faded = came off the bench) · line = 5-match rolling average</div>`}
 
 function last5(){const M=P.league_matches.filter(m=>m[4]!=null).slice(-5).reverse();const byD=Object.fromEntries(C.matches.map(m=>[m.date,m]));
- return '<table>'+M.map(m=>{const c=byD[m[0]]||{};return `<tr><td class="muted">${m[0]}</td><td>${c.ha||''}</td><td>${c.opp||''}</td><td class="score">${c.score||''}</td><td class="muted">${m[2]}'</td><td>${RB(m[4])}</td></tr>`}).join('')+'</table>'}
+ return '<table>'+M.map(m=>{const c=byD[m[0]]||{};return `<tr><td class="muted">${m[0]}</td><td>${c.ha||''}</td><td>${c.opp||''}</td><td class="score">${c.score||''}</td><td class="muted">${m[2]}'</td><td>${rbCell(m[0],m[4])}</td></tr>`}).join('')+'</table>'}
 
 function cats(){if(!P.cats||!P.cats.length)return '';
  return P.cats.map(([lab,v,p])=>`<div class="pbar"><span>${lab}</span><div class="mc-bar"><i style="width:${p??0}%;background:${pctCol(p)}"></i></div><span class="pv">${p==null?'–':ordn(p)}</span></div>`).join('')+
@@ -96,7 +99,7 @@ function matches(){const byD=Object.fromEntries(C.matches.map(m=>[m.date,m]));co
  $('ma').innerHTML=`<div class="mc-card"><h3>Matches · ${L.season_label}</h3><table><tr><th>Date</th><th>Competition</th><th>Match</th><th>Score</th><th></th><th>Min</th><th>Rating</th></tr>`+
   rows.map(r=>{if(r.e){let [d,cp,h,a,sc,mi,st]=r.e;if(h===C.key)h=C.name;if(a===C.key)a=C.name;return `<tr><td class="muted">${d}</td><td><span class="tag">${cp}</span></td><td>${h} – ${a}</td><td class="score">${sc}</td><td></td><td>${mi}'${st?'':' <span class="muted">sub</span>'}</td><td>${RB(null)}</td></tr>`}
    const c=r.c,m=r.m;return `<tr${m?'':' class="up"'}><td class="muted">${c.date}</td><td><span class="tag">${L.league_name}</span></td><td>${c.ha==='H'?C.name+' – '+c.opp:c.opp+' – '+C.name}</td><td class="score">${c.ha==='H'?c.score:c.score.split('-').reverse().join('-')}</td><td><span class="f f${c.res}">${c.res}</span></td>
-    <td>${m?m[2]+"'"+(m[3]?'':' <span class="muted">sub</span>'):'<span class="muted">did not play</span>'}</td><td>${m?RB(m[4]):''}</td></tr>`}).join('')+
+    <td>${m?m[2]+"'"+(m[3]?'':' <span class="muted">sub</span>'):'<span class="muted">did not play</span>'}</td><td>${m?rbCell(c.date,m[4]):''}</td></tr>`}).join('')+
   `</table><div class="note">League matches with Squadra match ratings (3–10, 6.8 ≈ average); European matches with minutes only - ratings are league-only</div></div>`}
 
 function render(){header();overview();season();matches()}
