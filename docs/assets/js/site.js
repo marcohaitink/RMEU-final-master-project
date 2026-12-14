@@ -5,7 +5,7 @@ const SITE = {
   title: 'Squadra',
   tagline: 'From playing model to squad decisions',
   season: 'Serie A 2026/27',
-  dataThrough: 'Matchweek 14',
+  dataThrough: 'Matchweek 15',
   updated: '14 Dec 2026',
   source: 'Opta event data via Scoresway',
 };
