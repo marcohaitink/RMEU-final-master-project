@@ -151,7 +151,7 @@ CATS90 = ['shooting', 'passing', 'dribbling', 'defending', 'goalkeeping', 'finis
 
 
 BREAKDOWN = ['shooting', 'passing', 'dribbling', 'defending', 'goalkeeping', 'total', 'pct', 'xg', 'shots', 'goals', 'xa',
-             'assists', 'conceded', 'psxg_faced']
+             'assists', 'conceded', 'psxg_faced', 'errors', 'err_n', 'err_goal_n', 'dp_n']
 
 
 def breakdown(x):
@@ -159,8 +159,11 @@ def breakdown(x):
     (shooting incl. goal / miss terms, passing incl. the assist bonus), total, percentile within the role, and a few
     supporting numbers."""
     from fmptool.rating import calibrate as C
+    g = lambda k: getattr(x, k, 0) or 0
+    err = -(C.ERR_XG_W * g('err_xg') + C.ERR_GOAL_W * g('err_goal_term'))
     v = [x.shooting_m, x.passing + C.AST_W * (x.ast_goal or 0), x.dribbling, x.defending, x.goalkeeping_m, x.total,
-         x.match_pct, x.xg, x.shots, x.goals, x.xa, x.assists, x.goals_conceded, x.psxg_faced]
+         x.match_pct, x.xg, x.shots, x.goals, x.xa, x.assists, x.goals_conceded, x.psxg_faced, err, g('err_n'),
+         g('err_goal_n'), g('dp_n')]
     return [None if pd.isna(a) else round(float(a), 3) for a in v]
 
 

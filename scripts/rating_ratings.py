@@ -3,7 +3,8 @@
     python scripts/rating_ratings.py            # apply the saved calibration to all seasons
     python scripts/rating_ratings.py --refit    # refit the calibration first (references, reliability)
 
-Needs outputs/rating/player_matches/ (scripts/rating_player_matches.py). Calibration: outputs/rating/models/
+Needs outputs/rating/player_matches/ (scripts/rating_player_matches.py) and the error / dribbled-past records
+(fmptool.rating.errors, extracted from the raw events on first use and cached). Calibration: outputs/rating/models/
 calibration.json. Writes outputs/rating/ratings/<league>/<season>/match_ratings.csv.gz and season_ratings.csv
 (season percentiles pool all 8 leagues of the same season, so every season is recomputed together).
 """
@@ -32,6 +33,12 @@ def main():
     t0 = time.time()
     pm = pd.concat([pd.read_csv(f) for f in sorted((R / 'player_matches').glob('*/*.csv.gz'))], ignore_index=True)
     pm['pass_end_ok'] = pm.pass_end_ok.astype(bool)
+    # errors (Opta 51) and being dribbled past (Opta 45): fmptool.rating.errors, cached per league season
+    from fmptool.rating import errors
+    T = pd.concat([errors.player_terms(lg, s) for lg, s in pm[['league', 'season']].drop_duplicates().itertuples(index=False)],
+                  ignore_index=True)
+    pm = pm.merge(T, on=['match_id', 'player_id'], how='left')
+    pm[errors.TERMS] = pm[errors.TERMS].fillna(0)
     print('player-matches', len(pm), round(time.time() - t0), 's', flush=True)
     if a.refit or not CAL.exists():
         cal = cb.fit(pm); CAL.write_text(json.dumps(cal))

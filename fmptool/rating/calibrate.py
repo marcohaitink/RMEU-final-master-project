@@ -1,6 +1,6 @@
 """Player rating, step 4b: calibration and ratings (pure pandas/numpy + statistics.NormalDist).
 
-Match value    = base (+ xG share, xA share, clearance danger: with_xg_share) + AST_W * ast_goal + fin_goals + MISS_W * fin_misses + ss_saves + CONC_W * ss_conceded   (aggregate.py columns)
+Match value    = base (+ xG share, xA share, clearance danger, - dribbled past: with_xg_share) - errors (ERR_XG_W x xG + ERR_GOAL_W x (1 - xG)) + AST_W * ast_goal + fin_goals + MISS_W * fin_misses + ss_saves + CONC_W * ss_conceded   (aggregate.py columns)
                  Positive outcomes (goals, saves) count in full, negative ones (misses, goals conceded) at MISS_W /
                  CONC_W (0.5): a match rating describes the match, but a miss or a conceded goal is mostly chance
                  quality (already in shot creation / the defence) - the SofaScore check (11 Dec) pointed the same way.
@@ -30,6 +30,9 @@ from fmptool.rating.aggregate import CATS
 MISS_W, CONC_W = 0.5, 0.5
 XG_SHARE = 0.5     # the shooter's share of his chances (non-penalty xG); the pass that made the chance keeps its VAEP
 XA_SHARE = 0.5     # the assister's share of the chance he set up (xG of the shot), mirroring XG_SHARE
+DP_W = 1.0         # dribbled past (Opta 45): the beaten player is charged the value of the take-on (errors.py)
+ERR_XG_W = 0.5     # error (Opta 51): charged ERR_XG_W x xG of the shot it led to ...
+ERR_GOAL_W = 0.25  # ... plus ERR_GOAL_W x (1 - xG) when that shot was a goal (tuned on the 665 SofaScore pairs, 14 Dec)
 AST_W = 0.5        # match rating only: the assister's share of a goal's outcome (1 - xG)
 CLR_W = 1.0        # clearances: credit = CLR_W x P(concede) just before (danger faced); set from the SofaScore pairs
 CENTER, SD_LO, SD_HI = 6.78, 0.48, 0.79     # quantile-matched to SofaScore (66 Serie A 2026/27 starters, 11 Dec)
@@ -69,10 +72,15 @@ def with_xg_share(pm):
     add_sh = XG_SHARE * pm.npxg
     add_pa = XA_SHARE * pm.xa if 'xa' in pm else 0.0
     add_df = CLR_W * pm.clr_danger if 'clr_danger' in pm else 0.0
+    # errors and being dribbled past (errors.player_terms, attached by scripts/rating_ratings.py): charged in defending
+    # being dribbled past (errors.player_terms, attached by scripts/rating_ratings.py): charged in defending, match and
+    # season value alike; errors are an outcome term like misses / goals conceded: match rating only (match_value)
+    dp = DP_W * pm.dp_val.fillna(0) if 'dp_val' in pm else 0.0
+    pm['dp_cost'] = dp
     pm['shooting'] = pm.shooting + add_sh
     pm['passing'] = pm.passing + add_pa
-    pm['defending'] = pm.defending + add_df
-    pm['base'] = pm.base + add_sh + add_pa + add_df
+    pm['defending'] = pm.defending + add_df - dp
+    pm['base'] = pm.base + add_sh + add_pa + add_df - dp
     return pm
 
 
@@ -81,7 +89,8 @@ def match_value(pm):
     shooting_m = pm.shooting + pm.fin_goals + MISS_W * pm.fin_misses
     goalkeeping_m = pm.goalkeeping + pm.ss_saves + CONC_W * pm.ss_conceded
     assist_m = AST_W * pm.ast_goal if 'ast_goal' in pm else 0.0
-    total = pm.base - pm.shooting - pm.goalkeeping + shooting_m + goalkeeping_m + assist_m
+    err_m = (ERR_XG_W * pm.err_xg.fillna(0) + ERR_GOAL_W * pm.err_goal_term.fillna(0)) if 'err_xg' in pm else 0.0
+    total = pm.base - pm.shooting - pm.goalkeeping + shooting_m + goalkeeping_m + assist_m - err_m
     return total, shooting_m, goalkeeping_m
 
 
@@ -182,7 +191,7 @@ def fit(pm):
                         mean_90=float(np.average(big.base_90, weights=big.minutes)), **rel[r])
     cal = dict(levels=LEVELS.tolist(), roles=roles, finishing=fin, gk_actions_per_90=gk_rate, gk_mean_value=gk_mean,
                params=dict(MISS_W=MISS_W, CONC_W=CONC_W, XG_SHARE=XG_SHARE, XA_SHARE=XA_SHARE, AST_W=AST_W,
-                           CLR_W=CLR_W, CENTER=CENTER, SD_LO=SD_LO, SD_HI=SD_HI, TAIL_Z=TAIL_Z,
+                           CLR_W=CLR_W, DP_W=DP_W, ERR_XG_W=ERR_XG_W, ERR_GOAL_W=ERR_GOAL_W, CENTER=CENTER, SD_LO=SD_LO, SD_HI=SD_HI, TAIL_Z=TAIL_Z,
                            TAIL_SD=TAIL_SD,
                            SEASON_MEAN=SEASON_MEAN, SEASON_SD=SEASON_SD, MIN_MATCH_MIN=MIN_MATCH_MIN,
                            REF_SEASONS=REF_SEASONS, SEASON_REF_MIN=SEASON_REF_MIN, KEEPER_SHOTS_K=KEEPER_SHOTS_K))
