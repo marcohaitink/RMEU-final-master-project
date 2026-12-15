@@ -122,6 +122,105 @@ def _maps(a, shots_faced):
     return out
 
 
+# ------------------------------------------------------------------------------------------------ role pitch maps
+# The player page's top row depends on the role (player.js): GK shots faced / box command / distribution; CB defensive
+# actions / duels / progression; FB the same with crosses + final-third entries; DM-CM touches (or receptions) /
+# progression / ball winning; AM touches / progression / chances; W-ST touches / shots / chances.
+# Coordinates: Opta units, own team attacking left -> right (keepers: own goal at x = 0).
+CAP = 400                                         # most items kept per list (the oldest are dropped beyond it)
+LONG_M = 30                                       # long pass: 30 m or more
+FINAL3 = 200 / 3
+
+
+def _flag(s):
+    return s.astype(str).str.lower().isin(['true', '1', '1.0'])
+
+
+def _lines(df, cols, cap=CAP):
+    df = df.tail(cap)
+    def cell(v):
+        if isinstance(v, (float, np.floating)):
+            return round(float(v), 1)
+        return int(v) if isinstance(v, (bool, np.bool_, np.integer)) else v
+    return [[cell(v) for v in row] for row in df[cols].itertuples(index=False)]
+
+
+def _role_maps(a, shots):
+    """Extra per-player pitch data for the role-specific rows (see above)."""
+    a = a[a.player_id.notna()].sort_values(['match_id', 'action_id']).copy()
+    T, ok = a.type, a.result == 'success'
+    sp = _flag(a.set_piece); gk = _flag(a.is_gk)
+    a['m'] = core.dist_m(a.x, a.y, a.end_x, a.end_y)
+    prog = pd.Series(core.is_progressive(a.x, a.y, a.end_x, a.end_y), index=a.index).fillna(False).astype(bool)
+    nxt = a.groupby('match_id')[['player_id', 'team_id']].shift(-1)
+    out = {}
+
+    def put(key, df, cols, cap=CAP):
+        for pid, g in df.groupby('player_id'):
+            out.setdefault(pid, {})[key] = _lines(g, cols, cap)
+
+    # defensive actions: T tackle won, I interception, B block, C clearance, R recovery
+    code = {'tackle': 'T', 'interception': 'I', 'shot_block': 'B', 'pass_block': 'B', 'clearance': 'C', 'recovery': 'R'}
+    d = a[T.isin(list(code)) & ~gk & ((T != 'tackle') | ok)].assign(k=lambda x: x.type.map(code))
+    put('def', d, ['x', 'y', 'k'])
+    # duels: tackles won / lost (g) and aerials won / lost (a); being dribbled past is not in the action table
+    tk = a[(T == 'tackle') & ~gk].assign(kind='g', won=lambda x: (x.result == 'success').astype(int))
+    aw = a[T == 'aerial'].assign(kind='a', won=1)
+    al = a[(T == 'aerial') & a.duel_loser_id.notna()].assign(player_id=lambda x: x.duel_loser_id, kind='a', won=0,
+                                                              x=lambda x: 100 - x.x, y=lambda x: 100 - x.y)
+    du = pd.concat([tk, aw, al]).sort_values(['match_id', 'action_id'])
+    put('duels', du[du.player_id.isin(a.loc[~gk, 'player_id'])], ['x', 'y', 'kind', 'won'])
+    # progression: open-play progressive passes (completed; l = long) and carries
+    pp = a[T.isin(['pass', 'cross']) & ok & prog & ~sp & ~gk].assign(k=lambda x: np.where(x.m >= LONG_M, 'l', 'p'))
+    pc = a[(T == 'carry') & prog & ~sp & ~gk].assign(k='c')
+    put('prog', pd.concat([pp, pc]).sort_values(['match_id', 'action_id']), ['x', 'y', 'end_x', 'end_y', 'k'])
+    # crosses (open play, all) and final-third entries (completed open-play passes / carries, crosses excluded)
+    cr = a[(T == 'cross') & ~sp].assign(ok=lambda x: (x.result == 'success').astype(int))
+    put('crosses', cr, ['x', 'y', 'end_x', 'end_y', 'ok'])
+    en = a[T.isin(['pass', 'carry']) & (ok | (T == 'carry')) & ~sp & ~gk & (a.x < FINAL3) & (a.end_x >= FINAL3)]
+    put('entries', en.assign(k=np.where(en.type == 'carry', 'c', 'p')), ['x', 'y', 'end_x', 'end_y', 'k'])
+    # ball winning: regains (recoveries, interceptions, tackles won); s = own-team shot within 10 s (same period)
+    won = T.isin(['recovery', 'interception']) | ((T == 'tackle') & ok)
+    rg = a[won & ~gk][['match_id', 'team_id', 'periodId', 't', 'player_id', 'x', 'y', 'action_id']]
+    shx = a[T.isin(SHOTS)][['match_id', 'team_id', 'periodId', 't']].rename(columns={'t': 'ts'})
+    j = rg.reset_index().merge(shx, on=['match_id', 'team_id', 'periodId'])
+    hit = set(j[(j.ts > j.t) & (j.ts <= j.t + 10)]['index'])
+    put('regains', rg.assign(s=rg.index.isin(hit).astype(int)), ['x', 'y', 's'])
+    # receptions (derived): end point of a teammate's completed open-play pass when this player has the next action
+    rc = a[T.isin(['pass', 'cross', 'throw_in']) & ok & ~sp & (nxt.team_id == a.team_id)
+           & (nxt.player_id != a.player_id) & nxt.player_id.notna()].assign(player_id=lambda x: nxt.player_id.loc[x.index])
+    tx = np.clip((rc.end_x / 100 * GRID[0]).fillna(0).astype(int), 0, GRID[0] - 1)
+    ty = np.clip((rc.end_y / 100 * GRID[1]).fillna(0).astype(int), 0, GRID[1] - 1)
+    for pid, g in rc.groupby('player_id'):
+        grid = np.zeros(GRID, int); np.add.at(grid, (tx[g.index], ty[g.index]), 1)
+        out.setdefault(pid, {})['receptions'] = dict(grid=grid.T.tolist(), n=int(len(g)))
+    # --- keepers
+    keepers = set(a.loc[gk, 'player_id'])
+    # shots on target faced, in the keeper's frame (own goal at x = 0): x, y, post-shot xG, goal, penalty, mouth y, z
+    sf = shots[shots.keeper_id.isin(keepers)].assign(player_id=lambda x: x.keeper_id, kx=lambda x: 100 - x.x,
+                                                     ky=lambda x: 100 - x.y, g=lambda x: _flag(x.goal).astype(int),
+                                                     pen=lambda x: _flag(x.penalty).astype(int),
+                                                     p100=lambda x: (100 * x.psxg.fillna(0)).round().astype(int))
+    put('faced', sf.sort_values(['match_id', 't']), ['kx', 'ky', 'p100', 'g', 'pen', 'gm_y', 'gm_z'])  # p100: psxG*100
+    # box command: claims (C), punches (P), smothers (S), sweeper actions (W)
+    bc = a[gk & T.isin(['keeper_claim', 'keeper_punch', 'keeper_smother', 'keeper_sweeper'])]
+    put('command', bc.assign(k=bc.type.map({'keeper_claim': 'C', 'keeper_punch': 'P', 'keeper_smother': 'S',
+                                            'keeper_sweeper': 'W'})), ['x', 'y', 'k'])
+    # crosses into his box while he was on the pitch (between his first and last action of the match), keeper frame
+    win = a[gk].groupby(['match_id', 'player_id', 'team_id']).t.agg(['min', 'max']).reset_index()
+    xb = a[T.isin(['cross', 'corner_crossed', 'freekick_crossed']) & (a.end_x >= 83) & a.end_y.between(21.1, 78.9)]
+    xb = xb[['match_id', 'team_id', 't', 'end_x', 'end_y']].merge(win, on='match_id', suffixes=('', '_gk'))
+    xb = xb[(xb.team_id != xb.team_id_gk) & (xb.t >= xb['min'] - 60) & (xb.t <= xb['max'] + 60)]
+    for pid, g in xb.groupby('player_id'):
+        pts = [[round(100 - r.end_x, 1), round(100 - r.end_y, 1)] for r in g.itertuples()]
+        out.setdefault(pid, {})['crosses_faced'] = pts[-CAP:]
+    # distribution: passes, goal kicks and throws; short = ends in his own third (as the goal-kick definition)
+    ds = a[gk & T.isin(PASSES)].assign(ok=lambda x: (x.result == 'success').astype(int),
+                                       gkk=lambda x: (x.type == 'goalkick').astype(int))
+    put('dist', ds, ['x', 'y', 'end_x', 'end_y', 'ok', 'gkk'], cap=600)
+    return out
+
+
 def europe_minutes(season):
     """Minutes per player in the European cups of `season` (cached): match_id, date, comp, home, away, score,
     team_id, player_id, minutes, starter."""
@@ -187,6 +286,8 @@ def build_profiles(key, season):
     mr = pd.read_csv(R / 'ratings' / key / season / 'match_ratings.csv.gz', low_memory=False)
     c = _counts(a, shots)
     mp = _maps(a, shots)
+    for pid, extra in _role_maps(a, shots).items():
+        mp.setdefault(pid, {}).update(extra)
     st = st.set_index('player_id')
     mins = st.minutes.reindex(c.index).fillna(0)
     per90 = c.div(mins.where(mins > 0), axis=0) * 90

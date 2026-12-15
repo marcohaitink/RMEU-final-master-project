@@ -141,11 +141,24 @@ function statsTable(){const G={};for(const s of P.stats)(G[s[0]]=G[s[0]]||[]).pu
   rows.map(([_,lab,k,low,tot,p90,p])=>`<tr><td>${lab}${low?' <span class="muted" title="lower is better; the percentile is turned so higher = better">↓</span>':''}</td><td>${k==='pct'?'':fmtN(p90)}</td><td>${k==='n'&&tot!=null?Math.round(tot):fmtN(tot,k)}</td>
    <td><div class="pbar" style="margin:0"><div class="mc-bar"><i style="width:${p??0}%;background:${pctCol(p)}"></i></div><span class="pv">${p==null?'–':ordn(p)}</span></div></td></tr>`).join('')+'</table></div>').join('')}
 
-function pitch(inner,title,note){return `<div class="mc-card map"><h4>${title}</h4><svg viewBox="-1 -1 70 107" class="ppitch"><rect x="-1" y="-1" width="70" height="107" fill="var(--pitch,#eef2ea)"/>${inner}${LINES}</svg><div class="cap">${note}</div></div>`}
-function heat(){const m=P.maps||{};if(!m.grid)return pitch('','Touches','No touches.');const G=m.grid,ny=G.length,nx=G[0].length,mx=Math.max(...G.flat())||1;let o='';
+// half=true: own half only (keeper panels), own goal at the bottom; extra = html under the pitch (goal mouth)
+function pitch(inner,title,note,half,extra){const vb=half?'-1 50 70 57':'-1 -1 70 107';
+ return `<div class="mc-card map"><h4>${title}</h4><svg viewBox="${vb}" class="ppitch" style="${half?'aspect-ratio:70/57':''}"><rect x="-1" y="-1" width="70" height="107" fill="var(--pitch,#eef2ea)"/>${inner}${LINES}</svg>${extra||''}<div class="cap">${note}</div></div>`}
+const dot=(c,t)=>`<span style="color:${c}">●</span> ${t}`;
+const p90=n=>P.usage&&P.usage.min?(90*n/P.usage.min).toFixed(n*90/P.usage.min>=10?0:1):'–';
+const pcti=(a,b)=>b?Math.round(100*a/b)+'%':'–';
+const pln=(x0,y0,x1,y1,c,w,extra)=>`<line x1="${SX(y0).toFixed(1)}" y1="${SY(x0).toFixed(1)}" x2="${SX(y1).toFixed(1)}" y2="${SY(x1).toFixed(1)}" stroke="${c}" stroke-width="${w}" ${extra||''}/>`;
+const cir=(x,y,r,c,extra)=>`<circle cx="${SX(y).toFixed(1)}" cy="${SY(x).toFixed(1)}" r="${r}" fill="${c}" ${extra||''}/>`;
+let HEAT='touches';                                       // touches | receptions (derived) - toggle on the first panel
+function grid(G){const ny=G.length,nx=G[0].length,mx=Math.max(...G.flat())||1;let o='';
  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const v=G[j][i]/mx;if(v<.04)continue;const x0=i*100/nx,y0=j*100/ny;
   o+=`<rect x="${SX(y0+100/ny).toFixed(2)}" y="${SY(x0+100/nx).toFixed(2)}" width="${(68/ny+.05).toFixed(2)}" height="${(105/nx+.05).toFixed(2)}" fill="${BLUE(Math.pow(v,.7))}"/>`}
- return pitch(o,'Touches',`${m.n} on-ball actions · attacking upwards`)}
+ return o}
+function heat(){const m=P.maps||{},rc=m.receptions,mode=rc&&P.role!=='GK'?HEAT:'touches';
+ const seg=rc&&P.role!=='GK'?` <span class="seg mini"><button class="${mode==='touches'?'on':''}" onclick="HEAT='touches';season()">Touches</button><button class="${mode==='receptions'?'on':''}" onclick="HEAT='receptions';season()">Receptions</button></span>`:'';
+ if(mode==='receptions')return pitch(grid(rc.grid),'Where he receives'+seg,`${rc.n} receptions (${p90(rc.n)} per 90) · derived: end of a teammate's completed open-play pass when he has the next action · attacking upwards`);
+ if(!m.grid)return pitch('','Touches'+seg,'No touches.');
+ return pitch(grid(m.grid),'Touches'+seg,`${m.n} on-ball actions · attacking upwards`)}
 function shotmap(){const S=(P.maps||{}).shots||[];const c={goal:'#2f9e6a',saved:'#2a5ca8',off:'#b9bcc4',blocked:'#e8853a',og:'#999'};
  const o=S.map(([x,y,xg,out,pen])=>`<circle cx="${SX(y)}" cy="${SY(x)}" r="${(1+Math.sqrt(xg)*4).toFixed(2)}" fill="${c[out]}" fill-opacity=".8" stroke="#fff" stroke-width=".3"><title>${out}${pen?' (penalty)':''} · xG ${xg}</title></circle>`).join('');
  const n=k=>S.filter(s=>s[3]===k).length;
@@ -153,7 +166,60 @@ function shotmap(){const S=(P.maps||{}).shots||[];const c={goal:'#2f9e6a',saved:
 function chances(){const K=(P.maps||{}).key_passes||[];
  const o=K.map(([x0,y0,x1,y1,a])=>`<line x1="${SX(y0)}" y1="${SY(x0)}" x2="${SX(y1)}" y2="${SY(x1)}" stroke="${a?'#2f9e6a':'#2a5ca8'}" stroke-width="${a?1:.6}" opacity=".85"/><circle cx="${SX(y1)}" cy="${SY(x1)}" r=".9" fill="${a?'#2f9e6a':'#2a5ca8'}"/>`).join('');
  return pitch(o,'Chances created',K.length?`${K.length} key passes, ${K.filter(k=>k[4]).length} assists (green) · line from pass to receiver`:'No key passes.')}
-function season(){$('se').innerHTML=`<div class="maps3">${heat()}${P.role==='GK'?'':shotmap()+chances()}</div><div class="grid2 stats">${statsTable()}</div>
+// ---- role-specific panels (data: fmptool/rating/profile.py _role_maps)
+const DCOL={T:'#2a5ca8',I:'#2f9e6a',B:'#d39b1c',C:'#8a8f99',R:'#7fa7dc'},DLAB={T:'tackles won',I:'interceptions',B:'blocks',C:'clearances',R:'recoveries'};
+function defActions(){const D=(P.maps||{}).def||[];if(!D.length)return pitch('','Defensive actions','No defensive actions.');
+ const xs=D.map(d=>d[0]).sort((a,b)=>a-b),med=xs[Math.floor(xs.length/2)],n=k=>D.filter(d=>d[2]===k).length;
+ const o=D.map(([x,y,k])=>cir(x,y,1.1,DCOL[k],'fill-opacity=".85" stroke="#fff" stroke-width=".25"')).join('')+
+  `<line x1="0" x2="68" y1="${SY(med).toFixed(1)}" y2="${SY(med).toFixed(1)}" stroke="#182231" stroke-width=".5" stroke-dasharray="1.5 1"/><text x="66.5" y="${(SY(med)-1.2).toFixed(1)}" font-size="2.8" text-anchor="end" fill="#182231">median ${Math.round(med*1.05)} m</text>`;
+ return pitch(o,'Defensive actions',`${D.length} actions (${p90(D.length)} per 90) · ${Object.keys(DCOL).map(k=>dot(DCOL[k],DLAB[k]+' '+n(k))).join(' · ')} · dashed line = median height from his own goal`)}
+function duels(){const D=(P.maps||{}).duels||[];if(!D.length)return pitch('','Duels','No duels.');
+ const W='#2f9e6a',Lc='#d9534f',f=(k,w)=>D.filter(d=>d[2]===k&&(w==null||d[3]===w)).length;
+ const o=D.map(([x,y,k,w])=>k==='a'?`<rect x="${(SX(y)-1).toFixed(1)}" y="${(SY(x)-1).toFixed(1)}" width="2" height="2" transform="rotate(45 ${SX(y).toFixed(1)} ${SY(x).toFixed(1)})" fill="${w?W:Lc}" fill-opacity=".85"/>`:cir(x,y,1.1,w?W:Lc,'fill-opacity=".85"')).join('');
+ return pitch(o,'Duels',`${dot(W,'won')} · ${dot(Lc,'lost')} · ● ground (tackles) ${f('g',1)}/${f('g')} won (${pcti(f('g',1),f('g'))}) · ◆ aerial ${f('a',1)}/${f('a')} won (${pcti(f('a',1),f('a'))}) · being dribbled past is not recorded`)}
+function progression(){const D=(P.maps||{}).prog||[];if(!D.length)return pitch('','Progression','No progressive passes or carries.');
+ const n=k=>D.filter(d=>d[4]===k).length,C={p:'#2a5ca8',l:'#7fa7dc',c:'#FE6E3B'};
+ const o=D.map(([x0,y0,x1,y1,k])=>pln(x0,y0,x1,y1,C[k],k==='l'?.45:.6,`opacity=".8"${k==='c'?' stroke-dasharray="1.2 .8"':''}`)+cir(x1,y1,.6,C[k])).join('');
+ return pitch(o,'Progression',`Open play, completed · ${dot(C.p,'passes '+(n('p')+n('l'))+' ('+p90(n('p')+n('l'))+' per 90)')}, of which ${dot(C.l,'long (30 m+) '+n('l'))} · ${dot(C.c,'carries '+n('c')+' ('+p90(n('c'))+' per 90)')} · progressive = at least 25% and 5 m closer to goal`)}
+function crossesEntries(){const X=(P.maps||{}).crosses||[],E=(P.maps||{}).entries||[];if(!X.length&&!E.length)return pitch('','Crosses and final-third entries','None.');
+ const ok=X.filter(c=>c[4]).length;
+ const o=E.map(([x0,y0,x1,y1,k])=>pln(x0,y0,x1,y1,'#7fa7dc',.4,`opacity=".7"${k==='c'?' stroke-dasharray="1.2 .8"':''}`)).join('')+
+  X.map(([x0,y0,x1,y1,c])=>pln(x0,y0,x1,y1,c?'#2f9e6a':'#b9bcc4',c?.7:.5,'opacity=".9"')+cir(x1,y1,.7,c?'#2f9e6a':'#b9bcc4')).join('');
+ return pitch(o,'Crosses and final-third entries',`Open play · crosses ${X.length} (${p90(X.length)} per 90), ${dot('#2f9e6a','accurate '+ok)} (${pcti(ok,X.length)}) · ${dot('#b9bcc4','missed')} · ${dot('#7fa7dc','final-third entries '+E.length+' ('+p90(E.length)+' per 90)')}, dashed = carries`)}
+function ballWinning(){const D=(P.maps||{}).regains||[];if(!D.length)return pitch('','Ball winning','No regains.');
+ const s=D.filter(d=>d[2]).length,hi=D.filter(d=>d[0]>=50).length;
+ const o=D.filter(d=>!d[2]).map(([x,y])=>cir(x,y,1,'#2a5ca8','fill-opacity=".7"')).join('')+D.filter(d=>d[2]).map(([x,y])=>cir(x,y,1.5,'#FE6E3B','stroke="#fff" stroke-width=".3"')).join('');
+ return pitch(o,'Ball winning',`${D.length} regains (${p90(D.length)} per 90): recoveries, interceptions, tackles won · ${pcti(hi,D.length)} in the opponent half · ${dot('#FE6E3B','followed by a team shot within 10 s: '+s)}`)}
+// keepers (own goal at the bottom)
+function shotsFaced(){const F=(P.maps||{}).faced||[];if(!F.length)return pitch('','Shots on target faced','No shots on target faced.',true);
+ const G='#d9534f',S='#2a5ca8',np=F.filter(f=>!f[4]),ps=np.reduce((a,f)=>a+f[2],0)/100,gl=np.filter(f=>f[3]).length,prev=ps-gl;
+ const o=F.map(([x,y,p,g,pen])=>cir(x,y,(.8+Math.sqrt(p/100)*3).toFixed(2),g?G:S,`fill-opacity=".8" stroke="#fff" stroke-width=".3"><title>${g?'goal':'saved'}${pen?' (penalty)':''} · post-shot xG ${(p/100).toFixed(2)}</title></circle`)).join('');
+ // goal mouth as seen by the shooter: Opta goal-mouth y 45.2-54.8 = posts, z 38 ~ crossbar
+ const gm=F.filter(f=>f[5]!=null&&f[6]!=null),X=y=>(54.8-y)/9.6*100,Z=z=>32-Math.min(z,45)/38*24;
+ const mouth=`<svg viewBox="-12 0 124 36" class="gmouth"><rect x="0" y="8" width="100" height="24" fill="none" stroke="#182231" stroke-width="1.2"/><line x1="-12" x2="112" y1="32" y2="32" stroke="#c9ccd2"/>`+
+  gm.map(([,,p,g,,y,z])=>`<circle cx="${X(y).toFixed(1)}" cy="${Z(z).toFixed(1)}" r="${(1.2+Math.sqrt(p/100)*3).toFixed(1)}" fill="${g?G:S}" fill-opacity=".8"/>`).join('')+`</svg>`;
+ return pitch(o,'Shots on target faced',`${dot(S,'saved')} · ${dot(G,'goal')} · size = post-shot xG · non-penalty: ${gl} goals from ${ps.toFixed(1)} post-shot xG → <b>${prev>=0?'+':''}${prev.toFixed(1)}</b> goals prevented (noisy over one season) · goal mouth as seen by the shooter`,true,mouth)}
+function boxCommand(){const C=(P.maps||{}).command||[],X=(P.maps||{}).crosses_faced||[];
+ if(!C.length&&!X.length)return pitch('','Box command','No claims or sweeper actions.',true);
+ const K={C:'#2f9e6a',P:'#d39b1c',S:'#2a5ca8',W:'#FE6E3B'},n=k=>C.filter(c=>c[2]===k).length,sw=C.filter(c=>c[2]==='W');
+ const avg=sw.length?sw.reduce((a,[x,y])=>a+Math.hypot(x*1.05,(y-50)*.68),0)/sw.length:null;
+ const o=X.map(([x,y])=>cir(x,y,.6,'#b9bcc4','fill-opacity=".7"')).join('')+C.map(([x,y,k])=>cir(x,y,1.2,K[k],'stroke="#fff" stroke-width=".3"')).join('');
+ return pitch(o,'Box command',`${dot(K.C,'claims '+n('C'))} · ${dot(K.P,'punches '+n('P'))} · ${dot(K.S,'smothers '+n('S'))} · ${dot(K.W,'sweeper actions '+n('W'))}${avg?' (avg '+Math.round(avg)+' m from goal)':''} · ${dot('#b9bcc4','crosses into his box '+X.length)} → claimed or punched ${pcti(n('C')+n('P'),X.length)}`,true)}
+function distribution(){const D=(P.maps||{}).dist||[];if(!D.length)return pitch('','Distribution','No passes.');
+ const sh=d=>d[2]<100/3,S=D.filter(sh),Lg=D.filter(d=>!sh(d)),gk=D.filter(d=>d[5]),gks=gk.filter(sh);
+ const okp=A=>pcti(A.filter(d=>d[4]).length,A.length);
+ // end points only (a line per pass is unreadable at 30+ a match); goal kicks drawn as rings
+ const o=D.map(([x0,y0,x1,y1,ok,g])=>{const c=!ok?'#d9534f':x1<100/3?'#2a5ca8':'#7fa7dc';
+  return g?cir(x1,y1,1,'none',`stroke="${c}" stroke-width=".45"`):cir(x1,y1,.75,c,'fill-opacity=".7"')}).join('');
+ return pitch(o,'Distribution',`${D.length} passes, goal kicks and throws, where each one ended · ${dot('#2a5ca8','short (in his own third) '+pcti(S.length,D.length))}, completed ${okp(S)} · ${dot('#7fa7dc','longer')}, completed ${okp(Lg)} · ${dot('#d9534f','failed')} · ○ goal kicks: ${pcti(gks.length,gk.length)} played short`)}
+function topRow(){const r=P.role;
+ if(r==='GK')return shotsFaced()+boxCommand()+distribution();
+ if(r==='CB')return defActions()+duels()+progression();
+ if(r==='FB')return defActions()+duels()+crossesEntries();
+ if(r==='DM'||r==='CM')return heat()+progression()+ballWinning();
+ if(r==='AM')return heat()+progression()+chances();
+ return heat()+shotmap()+chances()}
+function season(){$('se').innerHTML=`<div class="maps3">${topRow()}</div><div class="grid2 stats">${statsTable()}</div>
  <div class="note" style="margin-top:8px">${L.league_name} only · percentile among ${L.league_name} ${P.role} regulars (same pool as the ratings), higher = better · xG and xA from Squadra's own model (no freeze frames)</div>`}
 
 function matches(){const byD=Object.fromEntries(C.matches.map(m=>[m.date,m]));const lm=Object.fromEntries(P.league_matches.map(m=>[m[0],m]));
