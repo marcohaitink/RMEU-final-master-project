@@ -378,7 +378,8 @@ def fm_frame(feat, pool_min):
                 v = v.where(x.outer3_share >= 0.5)
             sc[role] = v
         rc_raw = sc.copy()
-        sc[g['standard']] = tau
+        # standard role: fixed tau, or its own recipe with tau as the floor (DM, 15 Dec 2026)
+        sc[g['standard']] = np.fmax(tau, _recipe(z, g['standard_recipe'])) if g.get('standard_recipe') else tau
         if g.get('am_split'):
             am = (x.role_group == 'AM').values
             (cre_name, cre), (out_name, outl) = g['am_split']['creator'], g['am_split']['outlet']
@@ -394,6 +395,8 @@ def fm_frame(feat, pool_min):
         for role in g.get('radar', []):                 # role-mix radar: raw recipe score, gates kept, no slot masking
             if role in g['roles']:
                 v = rc_raw[role]
+            elif role == g['standard']:
+                v = _recipe(z, g['standard_recipe'])
             else:
                 v = _recipe(z, dict(g['am_split'].values())[role])
             x['rc|' + role] = v
@@ -449,7 +452,8 @@ def frame_season(key, season, pool_min, cache=False):
     src = R / 'actions' / key / season / 'actions.csv.gz'
     if cache and dst.exists() and src.exists() and dst.stat().st_mtime >= src.stat().st_mtime:
         old = pd.read_csv(dst, low_memory=False)
-        if any(c.startswith('rc|') for c in old.columns):     # frames cached before the radar lack rc| columns
+        need = {'rc|' + r for g in CFG['groups'].values() for r in g.get('radar', [])}
+        if need <= set(old.columns):            # older caches lack radar columns (or the DM recipe): rebuild them
             return old
     x = pd.concat([fm_frame(rolesys.features_season(key, season), pool_min),
                    gk_frame(rolesys.gk_features_season(key, season), pool_min)], ignore_index=True)
