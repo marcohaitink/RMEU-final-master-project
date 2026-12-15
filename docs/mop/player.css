@@ -52,3 +52,7 @@
 #mopc .rleg i{display:inline-block;width:18px;height:0;vertical-align:middle;margin-right:6px}
 #mopc .rleg i.ls{height:9px;background:rgba(24,34,49,.14);border:2px solid var(--ink);border-radius:2px}
 #mopc .rleg i.lp{border-top:2px dashed var(--muted)}
+#mopc .radar .rt{stroke:#FE6E3B;stroke-width:2.5;stroke-linecap:round}
+#mopc .rleg i.lt{width:3px;height:12px;background:#FE6E3B;border-radius:2px}
+#mopc .rcalc-link{display:inline-block;margin-top:10px;font-size:13px;font-weight:600;color:#c4471d;text-decoration:none}
+#mopc .rcalc-link:hover{text-decoration:underline}
