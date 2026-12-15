@@ -314,50 +314,126 @@ def _group_of(d):
     return np.select([am & (side >= 0.5), am, d.role_group == 'W'], ['WIDE', 'CM', 'WIDE'], d.role_group)
 
 
-def _sc_order(g):
-    """Column order of the role scores (ties go to the earlier column, as in the analysis)."""
-    cols = list(g['roles']) + [g['standard']]
+ROLES_V = 3                  # frame version (hybrid assignment, 15 Dec 2026): older caches are rebuilt
+FEAT_LABELS = {
+    'z_touch': 'Touches', 'z_pass': 'Passes', 'z_prog_pass': 'Progressive passes', 'z_long': 'Long passes',
+    'z_cross': 'Crosses', 'z_key': 'Key passes', 'z_box_entry': 'Box entries', 'z_prog_carry': 'Progressive carries',
+    'z_take_on': 'Take-ons', 'z_shot': 'Shots', 'z_tackle': 'Tackles', 'z_interception': 'Interceptions',
+    'z_recovery': 'Recoveries', 'z_aerial': 'Aerial duels', 'z_clear': 'Clearances', 'z_entropy': 'Spread of touches',
+    's_box': 'Share of touches in the box', 's_wide': 'Share of touches in the wide channels',
+    's_final3': 'Share of touches in the final third', 's_wide_f3': 'Share of touches wide in the final third',
+    's_halfspace_f3': 'Share of touches in the half-spaces of the final third',
+    's_deep': 'Share of touches in his own third', 's_deep_central': 'Share of touches centrally in his own third',
+    's_central_mid': 'Share of touches in central midfield', 's_central_all': 'Share of touches in the central lanes',
+    's_wide_adv': 'Share of touches in advanced wide areas', 's_opp_half': "Share of touches in the opponent's half"}
+
+
+def _recipes(g):
+    """Every recipe of an outfield group: specialist roles, the AM-slot pair (CM group), the standard role's own
+    recipe where it has one (DM, WIDE)."""
+    rec = {k: v['mean'] for k, v in g['roles'].items()}
     if g.get('am_split'):
-        cols += [g['am_split']['outlet'][0], g['am_split']['creator'][0]]
-    return cols
+        rec.update(dict(g['am_split'].values()))
+    if g.get('standard_recipe'):
+        rec[g['standard']] = g['standard_recipe']
+    return rec
+
+
+def _am_roles(g):
+    return [v[0] for v in g['am_split'].values()] if g.get('am_split') else []
+
+
+def _gate(g, role, z, x):
+    """Can the player take this role at all (position rules, not the score): Advanced WB final-third gate,
+    Overlapping CB outer CBs of a back three, CM group CM roles for CM slots / AM pair for AM slots."""
+    ok = pd.Series(True, index=x.index)
+    spec = g['roles'].get(role, {})
+    if spec.get('gate'):
+        ok &= z[spec['gate'][0]] > spec['gate'][1]
+    if spec.get('only_outer3'):
+        ok &= x.outer3_share >= 0.5
+    if g.get('am_split'):
+        am = x.role_group == 'AM'
+        ok &= am if role in _am_roles(g) else ~am
+    return ok
 
 
 def _assign(x, group):
-    """Role, nearest role, margin, crossing/carrying tag and out-of-possession band from the stored scores
-    (sc|<role>, style_score, oop_score; keepers: buildup)."""
+    """Keepers: Sweeper Keeper vs Traditional Keeper from the build-up score (outfield groups: _finalize)."""
     g = CFG['groups'][group]
     x = x.copy()
-    if g.get('keeper'):
-        hi, lo = g['roles_hi_lo']
-        bu = x['buildup']
-        x['role'] = np.where(bu >= 0, hi, lo)
-        x['near'] = np.where(bu >= 0, lo, hi)
-        x['margin'] = bu.abs()
-        x['tag'] = ''
-        x['oop'] = ''
-        x['style'] = ''
-        return x
-    cols = _sc_order(g)
-    vals = x[['sc|' + c for c in cols]].fillna(-99).values
-    o = np.argsort(-vals, axis=1, kind='stable')
-    names = np.array(cols)
-    x['role'] = names[o[:, 0]]
-    x['near'] = names[o[:, 1]]
-    x['margin'] = np.take_along_axis(vals, o[:, :1], 1)[:, 0] - np.take_along_axis(vals, o[:, 1:2], 1)[:, 0]
-    x['style'] = np.where(x.style_score > 0, 'Crossing', 'Carrying')
-    x['tag'] = np.where(x.role.isin(g.get('tagged', [])), x['style'], '')
-    hi, lo = g['oop']['labels']
-    b = CFG['oop_band']
-    x['oop'] = np.where(x.oop_score >= b, hi, np.where(x.oop_score <= -b, lo, 'Balanced'))
+    hi, lo = g['roles_hi_lo']
+    bu = x['buildup']
+    x['role'] = np.where(bu >= 0, hi, lo)
+    x['near'] = np.where(bu >= 0, lo, hi)
+    x['margin'] = bu.abs()
+    x['near_label'] = np.where(bu.abs() < 0.25, 'close', np.where(bu.abs() < 0.6, 'some way off', 'clear'))
+    x['fallback'] = False
+    x['tag'] = ''
+    x['oop'] = ''
+    x['style'] = ''
     return x
 
 
+def _finalize(x):
+    """Outfield roles, hybrid (Marco, 15 Dec 2026): a role is eligible when its gate allows it and its raw recipe
+    score (rc|) reaches tau; among eligible roles the highest percentile (pc|, mid-rank among the group's regulars
+    of the league season) wins; none eligible -> the standard role (fallback). AM slots always take the better of
+    Attacking Midfielder / Outlet AM. Also nearest role (highest percentile among the other roles his position
+    allows), crossing/carrying tag and out-of-possession band."""
+    tau, band = CFG['tau'], CFG['oop_band']
+    parts = []
+    for group, y in x.groupby('grp', sort=False):
+        g = CFG['groups'][group]
+        y = y.copy()
+        rec = _recipes(g)
+        reg = y.regular.values.astype(bool)
+        for r in rec:
+            raw = y['rc|' + r].values.astype(float)
+            y['pc|' + r] = _midrank(pd.Series(raw[reg]), raw)
+            y['th|' + r] = float(_midrank(pd.Series(raw[reg]), np.array([tau]))[0])
+        P = pd.DataFrame({r: y['pc|' + r].values for r in rec}, index=y.index)
+        G = pd.DataFrame({r: y['gt|' + r].values.astype(bool) for r in rec}, index=y.index)
+        R = pd.DataFrame({r: y['rc|' + r].values for r in rec}, index=y.index)
+        amr = _am_roles(g)
+        E = G & (R >= tau)
+        for r in amr:
+            E[r] = G[r]
+        S = P.where(E, -1.0)
+        ok = S.max(axis=1) >= 0
+        role = pd.Series(g['standard'], index=y.index)
+        role[ok] = S.idxmax(axis=1)[ok]
+        y['role'] = role
+        y['fallback'] = ~ok.values
+        near, gap, lab = [], [], []
+        std = g['standard']
+        for i in y.index:
+            r = role[i]
+            cand = P.loc[i][G.loc[i]].drop(labels=[r], errors='ignore').dropna()
+            if not len(cand):
+                near.append(''); gap.append(np.nan); lab.append(''); continue
+            n = cand.idxmax(); near.append(n)
+            if ok[i]:                       # percentile points between the role and the next one
+                d = P.at[i, r] - cand.max(); gap.append(d)
+                lab.append('close' if d < 10 else 'some way off' if d < 25 else 'clear')
+            else:                           # fallback: how far the closest role is from becoming possible
+                d = tau - R.at[i, n]; gap.append(d)
+                lab.append('close' if d < 0.15 else 'some way off' if d < 0.4 else 'clear')
+        y['near'], y['margin'], y['near_label'] = near, gap, lab
+        y['style'] = np.where(y.style_score > 0, 'Crossing', 'Carrying')
+        y['tag'] = np.where(y.role.isin(g.get('tagged', [])), y['style'], '')
+        hi, lo = g['oop']['labels']
+        y['oop'] = np.where(y.oop_score >= band, hi, np.where(y.oop_score <= -band, lo, 'Balanced'))
+        parts.append(y)
+    return pd.concat(parts).loc[x.index] if parts else x
+
+
 def fm_frame(feat, pool_min):
-    """FM-style roles for the outfield groups of one league season (rolesys.features_season)."""
+    """FM-style roles for the outfield groups of one league season (rolesys.features_season): raw recipe scores
+    (rc|, ungated), gates (gt|), the recipe features (fv|), then the hybrid assignment (_finalize)."""
     d, F = _features(feat.reset_index(drop=True))
     d['grp'] = _group_of(d)
     reg = (d.minutes >= pool_min) & (d.role_share >= 0.6)
-    tau = CFG['tau']
     out = []
     for group, g in CFG['groups'].items():
         if g.get('keeper'):
@@ -369,42 +445,18 @@ def fm_frame(feat, pool_min):
         r = reg[m]
         Fm = F[m]
         z = (Fm - Fm[r].mean()) / Fm[r].std()
-        sc = pd.DataFrame(index=x.index)
-        for role, spec in g['roles'].items():
-            v = _recipe(z, spec['mean'])
-            if spec.get('gate'):
-                v = v.where(z[spec['gate'][0]] > spec['gate'][1])
-            if spec.get('only_outer3'):
-                v = v.where(x.outer3_share >= 0.5)
-            sc[role] = v
-        rc_raw = sc.copy()
-        # standard role: fixed tau, or its own recipe with tau as the floor (DM, 15 Dec 2026)
-        sc[g['standard']] = np.fmax(tau, _recipe(z, g['standard_recipe'])) if g.get('standard_recipe') else tau
-        if g.get('am_split'):
-            am = (x.role_group == 'AM').values
-            (cre_name, cre), (out_name, outl) = g['am_split']['creator'], g['am_split']['outlet']
-            dlt = _recipe(z, outl) - _recipe(z, cre)
-            ref = dlt[am & r.values]
-            dz = ((dlt - ref.mean()) / ref.std()).values
-            for c in sc:
-                sc[c] = np.where(am, np.nan, sc[c])
-            sc[out_name] = np.where(am, np.where(dz > 0, 1.0 + dz, np.nan), np.nan)
-            sc[cre_name] = np.where(am, np.where(dz > 0, 1.0, 1.0 - dz), np.nan)
-        for c in sc:
-            x['sc|' + c] = sc[c]
-        for role in g.get('radar', []):                 # role-mix radar: raw recipe score, gates kept, no slot masking
-            if role in g['roles']:
-                v = rc_raw[role]
-            elif role == g['standard']:
-                v = _recipe(z, g['standard_recipe'])
-            else:
-                v = _recipe(z, dict(g['am_split'].values())[role])
-            x['rc|' + role] = v
+        rec = _recipes(g)
+        for role, parts in rec.items():
+            x['rc|' + role] = _recipe(z, parts)
+            x['gt|' + role] = _gate(g, role, z, x).values
+        for f in sorted({p.lstrip('-') for v in rec.values() for p in v}):
+            x['fv|' + f] = Fm[f]
         x['style_score'] = z['z_cross'] - (z['z_prog_carry'] + z['z_take_on']) / 2
         x['oop_score'] = _recipe(z, g['oop']['mean'])
         x['regular'] = r
-        out.append(_assign(x, group))
-    return pd.concat(out)
+        x['roles_v'] = ROLES_V
+        out.append(x)
+    return _finalize(pd.concat(out))
 
 
 def gk_frame(gk, pool_min):
@@ -422,6 +474,7 @@ def gk_frame(gk, pool_min):
     x['regular'] = r
     x['grp'] = 'GK'
     x['role_share'] = 1.0
+    x['roles_v'] = ROLES_V
     x = _assign(x, 'GK')
     # keeper KPIs
     x['ss_shrunk'] = 100 * x.gk_prevented_np / (x.gk_shots_np + 485)
@@ -442,7 +495,7 @@ SCORE_COLS_EXTRA = ['style_score', 'oop_score', 'buildup']
 
 
 def _score_cols(df):
-    return [c for c in df.columns if c.startswith(('sc|', 'rc|'))] + [c for c in SCORE_COLS_EXTRA if c in df.columns]
+    return [c for c in df.columns if c.startswith('rc|')] + [c for c in SCORE_COLS_EXTRA if c in df.columns]
 
 
 def frame_season(key, season, pool_min, cache=False):
@@ -452,13 +505,13 @@ def frame_season(key, season, pool_min, cache=False):
     src = R / 'actions' / key / season / 'actions.csv.gz'
     if cache and dst.exists() and src.exists() and dst.stat().st_mtime >= src.stat().st_mtime:
         old = pd.read_csv(dst, low_memory=False)
-        need = {'rc|' + r for g in CFG['groups'].values() for r in g.get('radar', [])}
-        if need <= set(old.columns):            # older caches lack radar columns (or the DM recipe): rebuild them
+        if 'roles_v' in old.columns and (old.roles_v == ROLES_V).all():   # older frame versions are rebuilt
             return old
     x = pd.concat([fm_frame(rolesys.features_season(key, season), pool_min),
                    gk_frame(rolesys.gk_features_season(key, season), pool_min)], ignore_index=True)
     if cache:
-        keep = ['league', 'season', 'player_id', 'player', 'team_id', 'team', 'grp', 'role_group', 'minutes', 'role'] + _score_cols(x)
+        keep = (['league', 'season', 'player_id', 'player', 'team_id', 'team', 'grp', 'role_group', 'minutes', 'role',
+                 'roles_v'] + _score_cols(x) + [c for c in x.columns if c.startswith('gt|')])
         dst.parent.mkdir(parents=True, exist_ok=True)
         x[keep].to_csv(dst, index=False)
     return x
@@ -506,6 +559,8 @@ def blend(cur, prev, blend_min=BLEND_MIN):
         mix = (cur.minutes.values * a + wp * p) / (cur.minutes.values + wp)
         cur[c] = np.where(has & ~np.isnan(a) & ~np.isnan(p), mix, a)      # role menu follows this season's slot
     cur['blend_prev_min'] = np.where(has, wp, 0.0)
+    if (cur.grp != 'GK').all():
+        return _finalize(cur)
     parts = []
     for group in cur.grp.unique():
         m = (cur.grp == group).values
@@ -542,8 +597,40 @@ def _radar_prev(prev):
             key = (pid, group)
             if key in out and out[key][1] >= mins:
                 continue
-            out[key] = [[r, None if r not in pct or np.isnan(pct[r][i]) else int(round(pct[r][i]))] for r in radar], mins
+            gt = {r: bool(y['gt|' + r].iloc[i]) if 'gt|' + r in y else True for r in radar}
+            out[key] = [[r, None if r not in pct or np.isnan(pct[r][i]) or not gt[r] else int(round(pct[r][i]))]
+                        for r in radar], mins
     return {k: dict(axes=v[0], minutes=int(round(v[1]))) for k, v in out.items()}
+
+
+def _calc_ref(y, g):
+    """Group reference for the calculation card: regulars' mean and sd of every recipe feature (as in fm_frame)."""
+    reg = y[y.regular.astype(bool)]
+    feats = sorted({p.lstrip('-') for v in _recipes(g).values() for p in v})
+    return dict(pool=int(len(reg)), feats=feats,
+                mean={f: float(reg['fv|' + f].mean()) for f in feats}, sd={f: float(reg['fv|' + f].std()) for f in feats})
+
+
+def _calc(r, g, ref):
+    """One player's role calculation, for the 'How this role was worked out' card: features (value, group mean, sd,
+    z), each recipe (terms, score this season, score used after blending, gate, eligible, percentile, threshold)."""
+    tau = CFG['tau']
+    z = {f: (float(r['fv|' + f]) - ref['mean'][f]) / ref['sd'][f] if pd.notna(r['fv|' + f]) else None for f in ref['feats']}
+    rn = lambda v: None if v is None or pd.isna(v) else round(float(v), 3)
+    feats = [[f, FEAT_LABELS.get(f, f), rn(r['fv|' + f]), rn(ref['mean'][f]), rn(ref['sd'][f]), rn(z[f])] for f in ref['feats']]
+    amr = _am_roles(g)
+    recs = []
+    for role, parts in _recipes(g).items():
+        terms = [[p.lstrip('-'), -1 if p.startswith('-') else 1] for p in parts]
+        vals = [z[f] * sg for f, sg in terms if z[f] is not None]
+        this = sum(vals) / len(parts) if len(vals) == len(parts) else None
+        gate = bool(r['gt|' + role])
+        used = float(r['rc|' + role])
+        elig = gate and (role in amr or used >= tau)
+        recs.append([role, terms, rn(this), rn(used), gate, elig, None if pd.isna(r['pc|' + role]) else int(round(r['pc|' + role])),
+                     round(float(r['th|' + role]), 1)])
+    return dict(pool=ref['pool'], tau=tau, standard=g['standard'], am_slot=bool(amr) and r.role_group == 'AM',
+                feats=feats, recipes=recs)
 
 
 def _kpi_list(role, style):
@@ -575,7 +662,7 @@ def role_scores(key, season, pool_min):
             continue
         pool = y[y.regular]
         radar = g.get('radar', [])
-        rpct = {r: _midrank(pool['rc|' + r], y['rc|' + r]) for r in radar if 'rc|' + r in y}
+        calc_ref = _calc_ref(y, g) if not g.get('keeper') else None
         ks = sorted({k for name, v in CFG['kpis'].items() if name.split('|')[0] in g['order'] for k in v})
         pct = {}
         for k in ks:
@@ -592,14 +679,17 @@ def role_scores(key, season, pool_min):
                 scores.append([role, int(round(np.mean(vals))) if vals else None])
             mine = _kpi_list(r.role, r['style'])
             out[(r.player_id, r.team_id)] = dict(
-                group=group, group_label=g['label'], role=r.role, tag=r.tag, near=r.near, margin=round(float(r.margin), 2),
+                group=group, group_label=g['label'], role=r.role, tag=r.tag, near=r.near, margin=None if pd.isna(r.margin) else round(float(r.margin), 2),
                 oop=r.oop, oop_score=None if pd.isna(r.oop_score) else round(float(r.oop_score), 2),
                 desc=CFG['descriptions'].get(r.role, ''), tag_desc=CFG['descriptions'].get(r.tag, ''),
                 oop_desc=CFG['descriptions'].get(r.oop, ''), scores=scores, pool=int(len(pool)), main_kpis=mine,
                 blend_prev_min=int(round(r.get('blend_prev_min', 0) or 0)),
-                radar=[[role, None if role not in rpct or np.isnan(rpct[role][i]) else int(round(rpct[role][i]))]
-                       for role in radar],
+                radar=[[role, None if not bool(r.get('gt|' + role, True)) or pd.isna(r.get('pc|' + role))
+                        else int(round(r['pc|' + role])), round(float(r['th|' + role]), 1)] for role in radar],
                 radar_prev=prev_pct.get((r.player_id, group)),
+                fallback=bool(r.get('fallback', False)), near_label=r.get('near_label', ''),
+                has_recipe=g.get('keeper') is None and r.role in _recipes(g),
+                calc=_calc(r, g, calc_ref) if calc_ref is not None else None,
                 kpis=[[k, CFG['labels'].get(k, k), int(k in low), None if pd.isna(r[k]) else round(float(r[k]), 2),
                        None if np.isnan(pct[k][i]) else int(round(pct[k][i]))] for k in mine])
     return out

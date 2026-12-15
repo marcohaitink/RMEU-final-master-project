@@ -63,7 +63,7 @@ const RSHORT={'Ball-Playing CB':'Ball-playing','Advanced CB':'Advanced','Overlap
  'Half-Back':'Half-back','Defensive Midfielder':'Defensive mid','Midfield Playmaker':'Playmaker','Attacking Midfielder':'Attacking mid','Outlet AM':'Outlet AM',
  'Box-to-Box Midfielder':'Box-to-box','Channel Midfielder':'Channel mid','Inside Forward':'Inside forward','Wide Outlet':'Wide outlet',
  'Wide Midfielder':'Wide mid','Wide Playmaker':'Wide playmaker','Poacher':'Poacher','Channel Forward':'Channel','Deep-Lying Forward':'Deep-lying',
- 'Target Forward':'Target'};
+ 'Target Forward':'Target','Winger':'Winger'};
 // role-mix radar: one axis per specialist role (recipe percentile among the group's regulars); dashed = last season
 function roleRadar(R){const A=R.radar||[];const n=A.length;
  if(n<3)return A.map(([r,v])=>`<div class="pbar${r===R.role?' main':''}"><span>${r}</span><div class="mc-bar"><i style="width:${v??0}%;background:var(--ink)"></i></div><span class="pv">${v==null?'–':ordn(v)}</span></div>`).join('');
@@ -75,20 +75,64 @@ function roleRadar(R){const A=R.radar||[];const n=A.length;
  const labs=A.map(([r,v],k)=>{const c=Math.cos(ang(k)),sn=Math.sin(ang(k));const[x,y]=pt(k,100);const lx=x+c*12,ly=y+sn*12+(sn>0.3?12:sn<-0.3?-4:4);
   const anc=c>0.3?'start':c<-0.3?'end':'middle';return `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anc}" class="rl${r===R.role?' on':''}${v==null?' na':''}"><title>${r}${v==null?': not available for his position':''}</title>${RSHORT[r]||r} <tspan class="rv">${v==null?'n/a':v}</tspan></text>`}).join('');
  const dots=A.map(([r,v],k)=>v==null?'':`<circle cx="${pt(k,v)[0].toFixed(1)}" cy="${pt(k,v)[1].toFixed(1)}" r="3" class="rd"/>`).join('');
- return `<svg viewBox="0 0 380 300" class="radar" role="img" aria-label="Role mix: ${A.map(([r,v])=>r+' '+(v??'n/a')).join(', ')}">${rings}${axes}${prev}<polygon points="${poly(A.map(a=>a[1]))}" class="rs"/>${dots}${labs}</svg>
-  <div class="rleg"><span><i class="ls"></i>This season</span>${prev?`<span><i class="lp"></i>Last season (${R.radar_prev.minutes} min)</span>`:''}<span class="muted">Rings: 25th, 50th, 75th, 100th</span></div>`}
+ const ticks=A.map(([r,v,t],k)=>{if(t==null||v==null)return '';const[x,y]=pt(k,t),a=ang(k),dx=-Math.sin(a)*6,dy=Math.cos(a)*6;
+  return `<line x1="${(x-dx).toFixed(1)}" y1="${(y-dy).toFixed(1)}" x2="${(x+dx).toFixed(1)}" y2="${(y+dy).toFixed(1)}" class="rt"><title>${r} becomes possible from here (recipe score 0.5 = ${Math.round(t)}th percentile)</title></line>`}).join('');
+ return `<svg viewBox="0 0 380 300" class="radar" role="img" aria-label="Role mix: ${A.map(([r,v])=>r+' '+(v??'n/a')).join(', ')}">${rings}${axes}${prev}<polygon points="${poly(A.map(a=>a[1]))}" class="rs"/>${ticks}${dots}${labs}</svg>
+  <div class="rleg"><span><i class="ls"></i>This season</span>${prev?`<span><i class="lp"></i>Last season (${R.radar_prev.minutes} min)</span>`:''}<span><i class="lt"></i>Role becomes possible</span><span class="muted">Rings: 25th, 50th, 75th, 100th</span></div>`}
 
 function roleCard(){const R=P.role_profile;if(!R)return '';const G=R.group_label||R.group;
- const close=R.margin<0.25?'close':R.margin<0.6?'some way off':'clear';
+ const close=R.near_label||(R.margin<0.25?'close':R.margin<0.6?'some way off':'clear');
  const chip=(t,c)=>t?`<span class="rchip ${c||''}">${t}</span>`:'';
  const oopTxt=R.oop?` Out of possession: ${R.oop.toLowerCase()} (${R.oop_desc}).`:'';
  return `<div class="mc-card role" style="margin-top:14px"><h3>Role profile</h3>
   <div class="rhead">${chip(R.role,'main')}${chip(R.tag)}${R.oop?chip('Out of possession: '+R.oop,'oop'):''}</div>
-  <p class="rdesc"><b>${R.role}</b>: ${R.desc}${R.tag?`, ${R.tag_desc}`:''}.${oopTxt}
-   Nearest other role: <b>${R.near}</b> <span class="muted">(${close})</span>.${R.blend_prev_min?` <span class="muted">The role also draws on ${R.blend_prev_min} minutes from last season until he reaches 900 minutes this season.</span>`:''}</p>
-  <div class="${R.group==='GK'?'':'grid2 '}rgrid2">${R.group==='GK'?'':`<div><h4>Role mix</h4>${roleRadar(R)}<div class="note">How closely his play matches each role's recipe: percentile among ${L.league_name} regular ${G} (${R.pool}). A standard role without its own recipe has no axis. The role comes from the raw recipe scores, so it is not always the longest axis.</div></div>`}
+  <p class="rdesc">${R.fallback?`<b>${R.role}</b>: no role stands out. None of his role recipes reaches its threshold, so he gets the standard role.${oopTxt} Closest to becoming possible: <b>${R.near}</b> <span class="muted">(${close})</span>.`:
+   `<b>${R.role}</b>: ${R.desc}${R.tag?`, ${R.tag_desc}`:''}.${oopTxt}${R.near?` Nearest other role: <b>${R.near}</b> <span class="muted">(${close})</span>.`:''}`}${R.blend_prev_min?` <span class="muted">The role also draws on ${R.blend_prev_min} minutes from last season until he reaches 900 minutes this season.</span>`:''}</p>
+  <div class="${R.group==='GK'?'':'grid2 '}rgrid2">${R.group==='GK'?'':`<div><h4>Role mix</h4>${roleRadar(R)}<div class="note">How closely his play matches each role's recipe: percentile among ${L.league_name} regular ${G} (${R.pool}). A role becomes possible past its tick (recipe score 0.5); his role is the one furthest out among those, otherwise the standard role. n/a: not open to his position.</div></div>`}
   <div><h4>${R.role}${R.tag?' ('+R.tag.toLowerCase()+')':''} KPIs</h4><table class="rk">${R.kpis.map(([k,lab,low,v,p])=>`<tr><td>${lab}${low?' <span class="muted">↓</span>':''}</td><td>${fmtN(v)}</td><td style="width:42%"><div class="pbar" style="margin:0"><div class="mc-bar"><i style="width:${p??0}%;background:${pctCol(p)}"></i></div><span class="pv">${p==null?'–':ordn(p)}</span></div></td></tr>`).join('')}</table></div></div>
-  <div class="note">${R.group==='GK'?"Keeper role from Opta events: involvement in build-up (open-play passes, short goal kicks vs long balls), compared within goalkeepers":"Roles after Football Manager 26's role definitions, inferred from Opta events: activity relative to the team and where on the pitch it happens, compared within "+G}</div></div>`}
+  <div class="note">${R.group==='GK'?"Keeper role from Opta events: involvement in build-up (open-play passes, short goal kicks vs long balls), compared within goalkeepers":"Roles after Football Manager 26's role definitions, inferred from Opta events: activity relative to the team and where on the pitch it happens, compared within "+G}</div>${R.calc?`<a href="#" class="rcalc-link" onclick="roleCalcOpen();return false">How was this role worked out? See the full calculation →</a>`:''}</div>`}
+
+// role calculation card (data: role_profile.calc from fmptool.rating.roles._calc)
+function roleCalcOpen(){const R=P.role_profile,C=R&&R.calc;if(!C)return;const G=R.group_label||R.group;
+ const isLog=f=>f.startsWith('z_')&&f!=='z_entropy';
+ const fv=(f,v)=>v==null?'–':isLog(f)?Math.exp(v).toFixed(2)+'× team':f.startsWith('s_')?(100*v).toFixed(1)+'%':v.toFixed(2);
+ const sg=v=>v==null?'–':(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(2);
+ const Z=Object.fromEntries(C.feats.map(a=>[a[0],a]));
+ const feats=C.feats.map(([f,lab,v,m,sd,z])=>`<tr><td>${lab}${isLog(f)?' <span class="muted">vs team</span>':''}</td><td class="n">${fv(f,v)}</td><td class="n muted">${fv(f,m)}</td><td class="n"><b>${sg(z)}</b></td></tr>`).join('');
+ const blended=R.blend_prev_min>0;
+ const rows=C.recipes.map(([role,terms,thisS,used,gate,elig,pct,thr])=>{
+  const t=terms.map(([f,s])=>{const z=Z[f][5];return z==null?'–':sg(s*z)}).join(' + ');
+  const parts=terms.map(([f,s])=>`${s<0?'−':''}${(Z[f][1]).replace(/^Share of touches /,'touches ').replace(/^./,c=>c.toLowerCase())}`).join(', ');
+  const poss=!gate?'<span class="muted">not open to his position</span>':C.am_slot&&elig&&used<C.tau?'yes (AM slot: always one of the two)':elig?'<b>yes</b>':`no (below ${C.tau})`;
+  return `<tr class="${role===R.role?'on':''}"><td><b>${role}</b><div class="muted sm">${parts}</div></td><td class="n sm">(${t}) / ${terms.length}</td>
+   <td class="n"><b>${sg(used)}</b>${blended&&thisS!=null&&Math.abs(thisS-used)>0.005?`<div class="muted sm">this season ${sg(thisS)}</div>`:''}</td><td class="nw">${poss}</td><td class="n">${gate&&pct!=null?ordn(pct):'n/a'}</td></tr>`}).join('');
+ const el=C.recipes.filter(r=>r[5]).sort((a,b)=>b[6]-a[6]);
+ const dec=R.fallback?`No role recipe reaches ${C.tau}, so he gets the standard role, <b>${C.standard}</b>.`:
+  `Possible: ${el.map(r=>`${r[0]} (${ordn(r[6])})`).join(', ')}. The highest percentile wins: <b>${R.role}</b>.`;
+ const css=`.rcx-back{position:fixed;inset:0;background:#18223166;z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px}
+.rcx{background:#fff;border-radius:16px;box-shadow:0 12px 40px #0004;width:min(760px,100%);max-height:92vh;overflow:auto;font-family:Inter,system-ui,sans-serif;color:#182231}
+.rcx-head{display:flex;align-items:flex-start;gap:12px;padding:18px 20px 12px;border-bottom:1px solid #eee9da}
+.rcx-name{font:800 18px 'Inter Tight',Inter,sans-serif}.rcx-sub{font-size:12.5px;color:#6b717c;margin-top:2px}
+.rcx-x{margin-left:auto;border:0;background:none;font-size:22px;line-height:1;cursor:pointer;color:#6b717c}
+.rcx-body{padding:6px 20px 18px}.rcx h4{margin:16px 0 6px;font-size:13.5px}.rcx h4 span{color:#FE6E3B;margin-right:6px}
+.rcx table{width:100%;border-collapse:collapse;font-size:13px}.rcx th{text-align:left;font-size:11.5px;color:#8a8f99;font-weight:600;padding:4px 6px;border-bottom:1px solid #eee9da}
+.rcx td{padding:6px;border-bottom:1px solid #f2eee2;vertical-align:top}.rcx td.n,.rcx th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rcx .muted{color:#8a8f99}.rcx td.nw{white-space:nowrap}.rcx .sm{font-size:11.5px}.rcx tr.on td{background:#f7f4ea}
+.rcx-dec{margin-top:12px;padding:10px 12px;background:#182231;color:#fff;border-radius:10px;font-size:13px;line-height:1.5}
+.rcx-note{font-size:11.5px;color:#8a8f99;margin-top:12px;line-height:1.5}`;
+ if(!document.getElementById('rcx-css')){const s=document.createElement('style');s.id='rcx-css';s.textContent=css;document.head.appendChild(s)}
+ const close=()=>{const b=document.querySelector('.rcx-back');if(b)b.remove();document.removeEventListener('keydown',esc)};
+ const esc=e=>{if(e.key==='Escape')close()};close();
+ const b=document.createElement('div');b.className='rcx-back';b.onclick=e=>{if(e.target===b)close()};
+ b.innerHTML=`<div class="rcx" role="dialog" aria-label="Role calculation"><div class="rcx-head"><div><div class="rcx-name">${P.name} · ${R.role}</div>
+  <div class="rcx-sub">Compared with the ${C.pool} regular ${G} of ${L.league_name} this season</div></div><button class="rcx-x" aria-label="Close">×</button></div><div class="rcx-body">
+  <h4><span>1</span>His style, compared with other regular ${G}</h4>
+  <table><tr><th>Feature</th><th class="n">Him</th><th class="n">Average</th><th class="n">z</th></tr>${feats}</table>
+  <h4><span>2</span>Score for each role</h4>
+  <table><tr><th>Role · recipe</th><th class="n">Calculation</th><th class="n">Score</th><th>Possible?</th><th class="n">Percentile</th></tr>${rows}</table>
+  <h4><span>3</span>Decision</h4><div class="rcx-dec">${dec}</div>
+  <div class="rcx-note">z = (his value − average) / spread among the ${C.pool} regular ${G}. "vs team" features are his per 90 divided by his team's average per 90 (shown as a ratio, compared on a log scale); shares are of all his touches. A role's score is the average of its z-scores, a minus sign flips one. A role is possible when his position allows it and its score is at least ${C.tau}; percentile = share of regular ${G} with a lower score.${blended?` Scores also draw on ${R.blend_prev_min} minutes from last season until he reaches 900 minutes this season, so they can differ from the calculation (this season's value shown below the score).`:''}</div></div></div>`;
+ document.body.appendChild(b);b.querySelector('.rcx-x').onclick=close;document.addEventListener('keydown',esc)}
 function overview(){$('ov').innerHTML=`<div class="grid2"><div class="mc-card"><h3>Last 5 league matches${P.r&&P.r.roll5?` <span class="muted">· average ${P.r.roll5.toFixed(2)}</span>`:''}</h3>${last5()}</div>
  <div class="mc-card"><h3>Rating categories</h3>${cats()}</div></div>${roleCard()}<div class="mc-card" style="margin-top:14px"><h3>Season trend · ${L.league_name}</h3>${trend()}</div>`}
 
