@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fbf7ec">
+<link rel="icon" href="../assets/img/squadra.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Inter+Tight:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/site.css?v=20261215d">
+<link rel="stylesheet" href="club.css?v=20261215d">
+<link rel="stylesheet" href="player.css?v=20261215d">
+<title>Player · Team Analysis · Squadra</title>
+</head>
+<body>
+<header id="site-header"></header>
+
+<section class="banner club-banner">
+  <div class="stripes"></div><div class="shade"></div>
+  <div class="wrap">
+    <div class="crumbs"><a href="../index.html">Home</a> / <a href="../team-analysis.html">Team Analysis</a> / <a id="crumb-club" href="#">Club</a></div>
+    <div class="club-head pl-head"><div class="pl-face" id="pl-face"></div><div><h1 class="display" id="pl-name">Loading…</h1>
+      <div class="sub" id="pl-sub"></div></div></div>
+    <nav class="mop-menu" id="mop-menu" aria-label="Team Analysis"></nav>
+  </div>
+</section>
+
+<div id="mopc">
+  <div class="cwrap">
+    <aside id="side"><div class="mc-club" id="pcard"></div><div class="mc-club coach" id="pbio"></div></aside>
+    <div>
+      <nav class="mc-tabs"><a data-t="ov" class="on">Overview</a><a data-t="se">Season</a><a data-t="ma">Matches</a></nav>
+      <div id="ov"></div><div id="se" hidden></div><div id="ma" hidden></div>
+    </div>
+  </div>
+</div>
+
+<footer id="site-footer"></footer>
+
+<script src="../assets/js/site.js?v=20261215d"></script>
+<script>initShell('mop', '../');</script>
+<script src="maps.js?v=20261215d"></script>
+<script src="rating_breakdown.js?v=20261215d"></script>
+<script src="player.js?v=20261215d"></script>
+</body>
+</html>
