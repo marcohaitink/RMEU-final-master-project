@@ -60,7 +60,7 @@ function cats(){if(!P.cats||!P.cats.length)return '';
 
 const RSHORT={'Ball-Playing CB':'Ball-playing','Advanced CB':'Advanced','Overlapping CB':'Overlapping','Inside FB':'Inside FB',
  'Advanced WB':'Advanced WB','Wing-Back':'Wing-back','Holding FB':'Holding FB','Deep-Lying Playmaker':'Deep-lying playmaker',
- 'Half-Back':'Half-back','Midfield Playmaker':'Playmaker','Attacking Midfielder':'Attacking mid','Outlet AM':'Outlet AM',
+ 'Half-Back':'Half-back','Defensive Midfielder':'Defensive mid','Midfield Playmaker':'Playmaker','Attacking Midfielder':'Attacking mid','Outlet AM':'Outlet AM',
  'Box-to-Box Midfielder':'Box-to-box','Channel Midfielder':'Channel mid','Inside Forward':'Inside forward','Wide Outlet':'Wide outlet',
  'Wide Midfielder':'Wide mid','Wide Playmaker':'Wide playmaker','Poacher':'Poacher','Channel Forward':'Channel','Deep-Lying Forward':'Deep-lying',
  'Target Forward':'Target'};
@@ -86,7 +86,7 @@ function roleCard(){const R=P.role_profile;if(!R)return '';const G=R.group_label
   <div class="rhead">${chip(R.role,'main')}${chip(R.tag)}${R.oop?chip('Out of possession: '+R.oop,'oop'):''}</div>
   <p class="rdesc"><b>${R.role}</b>: ${R.desc}${R.tag?`, ${R.tag_desc}`:''}.${oopTxt}
    Nearest other role: <b>${R.near}</b> <span class="muted">(${close})</span>.${R.blend_prev_min?` <span class="muted">The role also draws on ${R.blend_prev_min} minutes from last season until he reaches 900 minutes this season.</span>`:''}</p>
-  <div class="${R.group==='GK'?'':'grid2 '}rgrid2">${R.group==='GK'?'':`<div><h4>Role mix</h4>${roleRadar(R)}<div class="note">How closely his play matches each role's recipe: percentile among ${L.league_name} regular ${G} (${R.pool}). The standard role has no axis. The role comes from the raw recipe scores, so it is not always the longest axis.</div></div>`}
+  <div class="${R.group==='GK'?'':'grid2 '}rgrid2">${R.group==='GK'?'':`<div><h4>Role mix</h4>${roleRadar(R)}<div class="note">How closely his play matches each role's recipe: percentile among ${L.league_name} regular ${G} (${R.pool}). A standard role without its own recipe has no axis. The role comes from the raw recipe scores, so it is not always the longest axis.</div></div>`}
   <div><h4>${R.role}${R.tag?' ('+R.tag.toLowerCase()+')':''} KPIs</h4><table class="rk">${R.kpis.map(([k,lab,low,v,p])=>`<tr><td>${lab}${low?' <span class="muted">↓</span>':''}</td><td>${fmtN(v)}</td><td style="width:42%"><div class="pbar" style="margin:0"><div class="mc-bar"><i style="width:${p??0}%;background:${pctCol(p)}"></i></div><span class="pv">${p==null?'–':ordn(p)}</span></div></td></tr>`).join('')}</table></div></div>
   <div class="note">${R.group==='GK'?"Keeper role from Opta events: involvement in build-up (open-play passes, short goal kicks vs long balls), compared within goalkeepers":"Roles after Football Manager 26's role definitions, inferred from Opta events: activity relative to the team and where on the pitch it happens, compared within "+G}</div></div>`}
 function overview(){$('ov').innerHTML=`<div class="grid2"><div class="mc-card"><h3>Last 5 league matches${P.r&&P.r.roll5?` <span class="muted">· average ${P.r.roll5.toFixed(2)}</span>`:''}</h3>${last5()}</div>
