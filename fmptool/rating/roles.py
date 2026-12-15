@@ -377,6 +377,7 @@ def fm_frame(feat, pool_min):
             if spec.get('only_outer3'):
                 v = v.where(x.outer3_share >= 0.5)
             sc[role] = v
+        rc_raw = sc.copy()
         sc[g['standard']] = tau
         if g.get('am_split'):
             am = (x.role_group == 'AM').values
@@ -390,6 +391,12 @@ def fm_frame(feat, pool_min):
             sc[cre_name] = np.where(am, np.where(dz > 0, 1.0, 1.0 - dz), np.nan)
         for c in sc:
             x['sc|' + c] = sc[c]
+        for role in g.get('radar', []):                 # role-mix radar: raw recipe score, gates kept, no slot masking
+            if role in g['roles']:
+                v = rc_raw[role]
+            else:
+                v = _recipe(z, dict(g['am_split'].values())[role])
+            x['rc|' + role] = v
         x['style_score'] = z['z_cross'] - (z['z_prog_carry'] + z['z_take_on']) / 2
         x['oop_score'] = _recipe(z, g['oop']['mean'])
         x['regular'] = r
@@ -432,7 +439,7 @@ SCORE_COLS_EXTRA = ['style_score', 'oop_score', 'buildup']
 
 
 def _score_cols(df):
-    return [c for c in df.columns if c.startswith('sc|')] + [c for c in SCORE_COLS_EXTRA if c in df.columns]
+    return [c for c in df.columns if c.startswith(('sc|', 'rc|'))] + [c for c in SCORE_COLS_EXTRA if c in df.columns]
 
 
 def frame_season(key, season, pool_min, cache=False):
@@ -441,7 +448,9 @@ def frame_season(key, season, pool_min, cache=False):
     dst = R / 'roles' / 'frames' / f'{key}_{season}.csv.gz'
     src = R / 'actions' / key / season / 'actions.csv.gz'
     if cache and dst.exists() and src.exists() and dst.stat().st_mtime >= src.stat().st_mtime:
-        return pd.read_csv(dst, low_memory=False)
+        old = pd.read_csv(dst, low_memory=False)
+        if any(c.startswith('rc|') for c in old.columns):     # frames cached before the radar lack rc| columns
+            return old
     x = pd.concat([fm_frame(rolesys.features_season(key, season), pool_min),
                    gk_frame(rolesys.gk_features_season(key, season), pool_min)], ignore_index=True)
     if cache:
@@ -502,6 +511,37 @@ def blend(cur, prev, blend_min=BLEND_MIN):
     return pd.concat(parts).sort_index()
 
 
+def _midrank(ref, v):
+    """Mid-rank percentile (0-100) of v against the non-missing values of ref; NaN stays NaN."""
+    p = np.sort(ref.dropna().values.astype(float))
+    v = np.asarray(v, float)
+    q = (np.searchsorted(p, v, 'left') + np.searchsorted(p, v, 'right')) / 2 / max(len(p), 1) * 100
+    return np.where(np.isnan(v) | (len(p) == 0), np.nan, q)
+
+
+def _radar_prev(prev):
+    """Last season's radar percentiles per (player, group): his main row in the group (most minutes), ranked within
+    that league's group players with >= 900 min (cached frames hold no regular flag)."""
+    out = {}
+    if prev is None or not len(prev) or not any(c.startswith('rc|') for c in prev.columns):
+        return out
+    for (league, group), y in prev.groupby(['league', 'grp']):
+        radar = CFG['groups'].get(group, {}).get('radar', [])
+        if not radar:
+            continue
+        y = y.sort_values('minutes', ascending=False).drop_duplicates('player_id')
+        pool = y[y.minutes >= 900]
+        pct = {r: _midrank(pool['rc|' + r], y['rc|' + r]) for r in radar if 'rc|' + r in y}
+        for i, (pid, mins) in enumerate(zip(y.player_id, y.minutes)):
+            if mins < 900:
+                continue
+            key = (pid, group)
+            if key in out and out[key][1] >= mins:
+                continue
+            out[key] = [[r, None if r not in pct or np.isnan(pct[r][i]) else int(round(pct[r][i]))] for r in radar], mins
+    return {k: dict(axes=v[0], minutes=int(round(v[1]))) for k, v in out.items()}
+
+
 def _kpi_list(role, style):
     return CFG['kpis'].get(f'{role}|{style}') or CFG['kpis'][role]
 
@@ -523,12 +563,15 @@ def role_scores(key, season, pool_min):
     gk = blend(gk_frame(rolesys.gk_features_season(key, season), pool_min), prev)
     x = pd.concat([x, gk], ignore_index=True)
     low = set(CFG['low'])
+    prev_pct = _radar_prev(prev)
     out = {}
     for group, g in CFG['groups'].items():
         y = x[x.grp == group].reset_index(drop=True)
         if not len(y):
             continue
         pool = y[y.regular]
+        radar = g.get('radar', [])
+        rpct = {r: _midrank(pool['rc|' + r], y['rc|' + r]) for r in radar if 'rc|' + r in y}
         ks = sorted({k for name, v in CFG['kpis'].items() if name.split('|')[0] in g['order'] for k in v})
         pct = {}
         for k in ks:
@@ -550,6 +593,9 @@ def role_scores(key, season, pool_min):
                 desc=CFG['descriptions'].get(r.role, ''), tag_desc=CFG['descriptions'].get(r.tag, ''),
                 oop_desc=CFG['descriptions'].get(r.oop, ''), scores=scores, pool=int(len(pool)), main_kpis=mine,
                 blend_prev_min=int(round(r.get('blend_prev_min', 0) or 0)),
+                radar=[[role, None if role not in rpct or np.isnan(rpct[role][i]) else int(round(rpct[role][i]))]
+                       for role in radar],
+                radar_prev=prev_pct.get((r.player_id, group)),
                 kpis=[[k, CFG['labels'].get(k, k), int(k in low), None if pd.isna(r[k]) else round(float(r[k]), 2),
                        None if np.isnan(pct[k][i]) else int(round(pct[k][i]))] for k in mine])
     return out

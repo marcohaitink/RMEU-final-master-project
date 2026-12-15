@@ -58,16 +58,35 @@ function cats(){if(!P.cats||!P.cats.length)return '';
  return P.cats.map(([lab,v,p])=>`<div class="pbar"><span>${lab}</span><div class="mc-bar"><i style="width:${p??0}%;background:${pctCol(p)}"></i></div><span class="pv">${p==null?'–':ordn(p)}</span></div>`).join('')+
   `<div class="note">Value per 90 in each rating category, percentile among ${L.league_name} ${P.role} regulars</div>`}
 
+const RSHORT={'Ball-Playing CB':'Ball-playing','Advanced CB':'Advanced','Overlapping CB':'Overlapping','Inside FB':'Inside FB',
+ 'Advanced WB':'Advanced WB','Wing-Back':'Wing-back','Holding FB':'Holding FB','Deep-Lying Playmaker':'Deep-lying playmaker',
+ 'Half-Back':'Half-back','Midfield Playmaker':'Playmaker','Attacking Midfielder':'Attacking mid','Outlet AM':'Outlet AM',
+ 'Box-to-Box Midfielder':'Box-to-box','Channel Midfielder':'Channel mid','Inside Forward':'Inside forward','Wide Outlet':'Wide outlet',
+ 'Wide Midfielder':'Wide mid','Wide Playmaker':'Wide playmaker','Poacher':'Poacher','Channel Forward':'Channel','Deep-Lying Forward':'Deep-lying',
+ 'Target Forward':'Target'};
+// role-mix radar: one axis per specialist role (recipe percentile among the group's regulars); dashed = last season
+function roleRadar(R){const A=R.radar||[];const n=A.length;
+ if(n<3)return A.map(([r,v])=>`<div class="pbar${r===R.role?' main':''}"><span>${r}</span><div class="mc-bar"><i style="width:${v??0}%;background:var(--ink)"></i></div><span class="pv">${v==null?'–':ordn(v)}</span></div>`).join('');
+ const cx=190,cy=150,RR=100,ang=k=>-Math.PI/2+2*Math.PI*k/n,pt=(k,v)=>[cx+Math.cos(ang(k))*RR*v/100,cy+Math.sin(ang(k))*RR*v/100];
+ const poly=vals=>vals.map((v,k)=>pt(k,v??0).map(c=>c.toFixed(1)).join(',')).join(' ');
+ const rings=[25,50,75,100].map(q=>`<polygon points="${poly(A.map(()=>q))}" class="rr${q===100?' out':''}"/>`).join('');
+ const axes=A.map(([r,v],k)=>{const[x,y]=pt(k,100);return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="ra${v==null?' na':''}"/>`}).join('');
+ const prev=R.radar_prev&&R.radar_prev.axes&&R.radar_prev.axes.length===n?`<polygon points="${poly(R.radar_prev.axes.map(a=>a[1]))}" class="rp"/>`:'';
+ const labs=A.map(([r,v],k)=>{const c=Math.cos(ang(k)),sn=Math.sin(ang(k));const[x,y]=pt(k,100);const lx=x+c*12,ly=y+sn*12+(sn>0.3?12:sn<-0.3?-4:4);
+  const anc=c>0.3?'start':c<-0.3?'end':'middle';return `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anc}" class="rl${r===R.role?' on':''}${v==null?' na':''}"><title>${r}${v==null?': not available for his position':''}</title>${RSHORT[r]||r} <tspan class="rv">${v==null?'n/a':v}</tspan></text>`}).join('');
+ const dots=A.map(([r,v],k)=>v==null?'':`<circle cx="${pt(k,v)[0].toFixed(1)}" cy="${pt(k,v)[1].toFixed(1)}" r="3" class="rd"/>`).join('');
+ return `<svg viewBox="0 0 380 300" class="radar" role="img" aria-label="Role mix: ${A.map(([r,v])=>r+' '+(v??'n/a')).join(', ')}">${rings}${axes}${prev}<polygon points="${poly(A.map(a=>a[1]))}" class="rs"/>${dots}${labs}</svg>
+  <div class="rleg"><span><i class="ls"></i>This season</span>${prev?`<span><i class="lp"></i>Last season (${R.radar_prev.minutes} min)</span>`:''}<span class="muted">Rings: 25th, 50th, 75th, 100th</span></div>`}
+
 function roleCard(){const R=P.role_profile;if(!R)return '';const G=R.group_label||R.group;
  const close=R.margin<0.25?'close':R.margin<0.6?'some way off':'clear';
  const chip=(t,c)=>t?`<span class="rchip ${c||''}">${t}</span>`:'';
- const sc=R.scores.map(([r,v])=>`<div class="pbar${r===R.role?' main':''}"><span>${r}</span><div class="mc-bar"><i style="width:${v??0}%;background:${pctCol(v)}"></i></div><span class="pv">${v??'–'}</span></div>`).join('');
  const oopTxt=R.oop?` Out of possession: ${R.oop.toLowerCase()} (${R.oop_desc}).`:'';
  return `<div class="mc-card role" style="margin-top:14px"><h3>Role profile</h3>
   <div class="rhead">${chip(R.role,'main')}${chip(R.tag)}${R.oop?chip('Out of possession: '+R.oop,'oop'):''}</div>
   <p class="rdesc"><b>${R.role}</b>: ${R.desc}${R.tag?`, ${R.tag_desc}`:''}.${oopTxt}
    Nearest other role: <b>${R.near}</b> <span class="muted">(${close})</span>.${R.blend_prev_min?` <span class="muted">The role also draws on ${R.blend_prev_min} minutes from last season until he reaches 900 minutes this season.</span>`:''}</p>
-  <div class="grid2 rgrid2"><div><h4>Score in each role</h4>${sc}<div class="note">Mean percentile of each role's KPIs among ${L.league_name} regular ${G} (${R.pool})${R.group==='FB'?'; wing roles in his '+(R.tag||'own').toLowerCase()+' variant':''}</div></div>
+  <div class="${R.group==='GK'?'':'grid2 '}rgrid2">${R.group==='GK'?'':`<div><h4>Role mix</h4>${roleRadar(R)}<div class="note">How closely his play matches each role's recipe: percentile among ${L.league_name} regular ${G} (${R.pool}). The standard role has no axis. The role comes from the raw recipe scores, so it is not always the longest axis.</div></div>`}
   <div><h4>${R.role}${R.tag?' ('+R.tag.toLowerCase()+')':''} KPIs</h4><table class="rk">${R.kpis.map(([k,lab,low,v,p])=>`<tr><td>${lab}${low?' <span class="muted">↓</span>':''}</td><td>${fmtN(v)}</td><td style="width:42%"><div class="pbar" style="margin:0"><div class="mc-bar"><i style="width:${p??0}%;background:${pctCol(p)}"></i></div><span class="pv">${p==null?'–':ordn(p)}</span></div></td></tr>`).join('')}</table></div></div>
   <div class="note">${R.group==='GK'?"Keeper role from Opta events: involvement in build-up (open-play passes, short goal kicks vs long balls), compared within goalkeepers":"Roles after Football Manager 26's role definitions, inferred from Opta events: activity relative to the team and where on the pitch it happens, compared within "+G}</div></div>`}
 function overview(){$('ov').innerHTML=`<div class="grid2"><div class="mc-card"><h3>Last 5 league matches${P.r&&P.r.roll5?` <span class="muted">· average ${P.r.roll5.toFixed(2)}</span>`:''}</h3>${last5()}</div>
