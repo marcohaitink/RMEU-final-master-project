@@ -19,6 +19,7 @@
 *.pkl
 preview_*.html
 preview_*.png
+/references/
 
 # documents and drafts
 *.pdf
