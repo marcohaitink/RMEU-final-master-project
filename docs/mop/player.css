@@ -56,3 +56,7 @@
 #mopc .rleg i.lt{width:3px;height:12px;background:#FE6E3B;border-radius:2px}
 #mopc .rcalc-link{display:inline-block;margin-top:10px;font-size:13px;font-weight:600;color:#c4471d;text-decoration:none}
 #mopc .rcalc-link:hover{text-decoration:underline}
+#mopc .map h4 .seg.mini{margin-left:6px;vertical-align:1px}
+#mopc .seg.mini button{padding:2px 7px;font-size:11px}
+#mopc .gmouth{width:100%;display:block;margin-top:8px}
+#mopc .map svg.gmouth{aspect-ratio:auto;background:none;border-radius:0;max-width:none;height:auto}
