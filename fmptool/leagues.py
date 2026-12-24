@@ -64,6 +64,13 @@ def season_key(season):
     return f'{y}-{y + 1}'
 
 
+def expected_season(today=None):
+    """The season being played on a date, from its start in August: 24 Dec 2026 -> '2026-2027'."""
+    import datetime
+    d = today or datetime.date.today()
+    return season_key(d.year if d.month >= 8 else d.year - 1)
+
+
 def season_dir(league, season=None):
     """Folder of one league-season inside paths.DATA_ROOT (latest season on disk when season is None)."""
     lg = get(league)

@@ -74,6 +74,28 @@ def test_site_copy_leaves_out_drafts_and_refuses_data():
         assert stage_site.stage(src, dst) == ['mop/ratings.csv: data file or notebook']
 
 
+def test_download_finds_seasons_on_disk():
+    """24 Dec: the weekly download stopped because its season-id file had been renamed; ids now come from disk."""
+    import tempfile
+    import download_events as de
+    with tempfile.TemporaryDirectory() as d:
+        for f in ['Serie-A_2025-2026_old1', 'Serie-A_2026-2027_new1', 'UEFA-Champions-League_2026-2027_cup1', 'Other_x']:
+            (Path(d) / f).mkdir()
+        got = [(e['league'], e['season'], e['id']) for e in de.entries_on_disk(d)]
+    assert got == [('Serie A', '2025/2026', 'old1'), ('Serie A', '2026/2027', 'new1'),
+                   ('UEFA Champions League', '2026/2027', 'cup1')]
+
+
+def test_new_season_is_not_skipped_silently():
+    import datetime
+    import download_events as de
+    assert leagues.expected_season(datetime.date(2027, 7, 31)) == '2026-2027'
+    assert leagues.expected_season(datetime.date(2027, 8, 1)) == '2027-2028'
+    e = [dict(league='Serie A', season='2025/2026', id='a'), dict(league='Serie A', season='2026/2027', id='b')]
+    assert de.old_season_warnings(e, '2026-2027') == []
+    assert len(de.old_season_warnings(e, '2027-2028')) == 1
+
+
 def test_review_comment_does_not_cancel_the_review():
     """24 Dec: the review's comment started a second run in the same concurrency group and cancelled the review."""
     f = ROOT / '.github' / 'workflows' / 'claude-review.yml'
