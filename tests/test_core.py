@@ -75,7 +75,7 @@ def test_site_copy_leaves_out_drafts_and_refuses_data():
 
 
 def test_download_finds_seasons_on_disk():
-    """24 Dec: the weekly download stopped because its season-id file had been renamed; ids now come from folders."""
+    """24 Dec: the weekly download stopped because its season-id file had been renamed; ids now come from disk."""
     import tempfile
     import download_events as de
     with tempfile.TemporaryDirectory() as d:

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Download new Scoresway match events from the terminal - the same run as the local web app (scoresway_app/app.py)
 with a season-id file uploaded, Parquet output, JSON deleted after verified conversion, output
-data/scoresway_eventing_data. The season ids come from the season folders already on disk (their names end in the id),
-so the weekly run needs no id file. Run it before the weekly update:
+data/scoresway_eventing_data. The season ids come from the season folders on disk (their names end in the id), so the
+weekly run needs no id file. Run it before the weekly update:
 
     python scripts/download_events.py                 # current season of every league and cup in the file
     python scripts/download_events.py --league "Serie A" "UEFA Champions League"
