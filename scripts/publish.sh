@@ -42,7 +42,10 @@ if [ "$SITE_ONLY" = 0 ]; then
     git commit -q -m "$MSG"                       # stays on the current branch; only the push goes to $BRANCH
     git push -q origin "HEAD:refs/heads/$BRANCH"
     if command -v gh >/dev/null; then
-      gh pr create --fill --base main --head "$BRANCH" || true
+      # title and body are given: --fill needs a local branch called $BRANCH, and there is none
+      gh pr create --base main --head "$BRANCH" --title "$MSG" --body "$(git log --format='- %s' origin/main..HEAD | sort -u)
+
+Checked with \`python scripts/check.py\` before pushing." || echo "Pull request not created: open it on GitHub from $BRANCH."
     else
       echo "Open the pull request: https://github.com/$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')/pull/new/$BRANCH"
     fi
