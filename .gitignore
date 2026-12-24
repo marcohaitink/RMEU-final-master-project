@@ -11,6 +11,8 @@
 # download code stays private
 /scoresway_app/
 /scoresway_app.zip
+# SofaScore ratings used to calibrate the player rating - third-party data
+/sofascore_app/
 # other local folders (side projects, editor and app files)
 /PyProject/
 /PyCharmHome/

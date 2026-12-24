@@ -1,6 +1,6 @@
 # Claude reviews every pull request against CLAUDE.md and principles/, and posts its findings on the PR.
-# Needs, once: the Claude GitHub app installed on this repository and the repository secret ANTHROPIC_API_KEY
-# (Settings -> Secrets and variables -> Actions). `/install-github-app` in Claude Code does both.
+# Needs, once: the Claude GitHub app installed on this repository and the repository secret CLAUDE_CODE_OAUTH_TOKEN
+# (Settings -> Secrets and variables -> Actions), made with `claude setup-token`; it lasts one year (Dec 2027).
 # Mention @claude in a PR comment to ask a follow-up question.
 name: Claude review
 
@@ -16,8 +16,9 @@ permissions:
   issues: write
   id-token: write
 
+# per event: the review's own comment starts an issue_comment run, which must not cancel the review itself
 concurrency:
-  group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}
+  group: claude-review-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: true
 
 jobs:
