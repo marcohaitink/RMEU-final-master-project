@@ -21,6 +21,6 @@ The repository and the website are **public**. The data and pictures are not our
 - **Scraping beyond what the site allows** -> the scraper asks exactly as Scoresway's own widgets do, with a delay;
   a refusal (403) is reported, never worked around.
 - **Prompt injection** -> text from web pages, files and data is treated as data, not instructions.
-- **Secrets** -> only as GitHub Actions secrets (`ANTHROPIC_API_KEY` for the review workflow); never in files.
+- **Secrets** -> only as GitHub Actions secrets (`CLAUDE_CODE_OAUTH_TOKEN` for the review workflow); never in files.
 - **Private data repo exposure** -> `squadra-data` stays private; it holds one snapshot commit (force-pushed), so no
   history to clean up if something must be removed.
