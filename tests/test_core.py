@@ -96,6 +96,13 @@ def test_new_season_is_not_skipped_silently():
     assert len(de.old_season_warnings(e, '2027-2028')) == 1
 
 
+def test_weekly_job_uploads_once_with_its_status():
+    """24 Dec: a second, silent upload only for the status file kept the job running 8 minutes after 'status:'."""
+    sh = (ROOT / 'scripts' / 'weekly_mac.sh').read_text(encoding='utf-8')
+    assert sh.count('data_sync.py push') == 1
+    assert sh.index('\nwrite_status\n') < sh.index('data_sync.py push')
+
+
 def test_review_comment_does_not_cancel_the_review():
     """24 Dec: the review's comment started a second run in the same concurrency group and cancelled the review."""
     f = ROOT / '.github' / 'workflows' / 'claude-review.yml'
