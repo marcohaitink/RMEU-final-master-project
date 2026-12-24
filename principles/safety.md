@@ -10,7 +10,7 @@ The repository and the website are **public**. The data and pictures are not our
 | Derived numbers (store, ratings, maps) | never | aggregated only | yes | yes |
 | Raw event positions (x, y of single events) | never | **never**, except small plotted sets (shots, crosses, set pieces, passes of one player) | yes | yes |
 | Logos, headshots (`assets/`) | never | as-is (thumbnails), with the copyright note | logos + thumbnails | yes |
-| Scraper (`scoresway_app/`) | never | never | never | yes |
+| Scraper and SofaScore ratings (`scoresway_app/`, `sofascore_app/`) | never | never | never | yes |
 | Secrets (API keys, tokens) | never | never | never | GitHub secrets only |
 
 ## Threats and the control for each

@@ -7,6 +7,8 @@ Milestones, newest first. Detailed session notes from before 24 Dec 2026 are kep
 - **24 Dec** - Workflow: `CLAUDE.md` and `principles/`, check harness (`scripts/check.py`, `tests/`), pull-request
   flow with CI and Claude review, private data repo (`scripts/data_sync.py`), cloud setup, Tuesday automation
   (`scripts/weekly_mac.sh` + scheduled Claude session), monthly maintenance session.
+- **24 Dec** - SofaScore ratings removed from the public repository and blocked, with a check on every tracked
+  file; website publishing works in cloud sessions (no rsync), `publish.sh --dry-run`.
 - **17 Dec** - Project infographic (two A4 pages).
 - **15 Dec** - Player page: role-specific pitch row (GK, CB, FB, DM/CM, AM, W/ST), receptions map; hybrid role
   assignment with role calculation card; role-mix radar; terminal event download (`download_events.py`).
