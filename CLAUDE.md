@@ -27,7 +27,7 @@ ratings and roles (live: player pages), Squad Audit, Coach Audit, Candidate Sear
 - Local only (git-ignored): `data/`, `assets/`, `outputs/`. The private data repo `squadra-data` holds the current
   season's events, `outputs/` (minus past-season action tables), logos and the built site data; all seasons and the
   headshot originals stay on the Mac.
-- `scoresway_app/` the scraper: local only, runs on Marco's Mac.
+- `scoresway_app/` the scraper and `sofascore_app/` (SofaScore ratings, rating calibration): local only, on the Mac.
 
 ## Commands
 ```bash
@@ -41,6 +41,7 @@ python scripts/weekly_update.py                  # store, ratings, reports, chan
 python scripts/weekly_update.py --steps reports,site --no-images   # after editing notes
 python scripts/data_sync.py push | pull | status # the private data repo (one snapshot commit)
 scripts/publish.sh "message"                     # code -> pull request; --site-only: website -> gh-pages
+                                                 # (--dry-run builds it without pushing)
 ```
 The weekly cycle is automated (Tuesday): `scripts/weekly_mac.sh` on the Mac (launchd) downloads, updates, checks
 and pushes data; a scheduled Claude session then checks again, summarises and waits for Marco's OK to publish.

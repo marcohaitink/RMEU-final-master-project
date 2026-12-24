@@ -5,8 +5,8 @@ import json
 import subprocess
 import sys
 
-BLOCKED_DIRS = ('data/', 'assets/', 'outputs/', 'scoresway_app/', 'MoP/', 'site/')
-BLOCKED_EXT = ('.parquet', '.pkl', '.pickle', '.feather', '.xlsx', '.docx', '.pdf', '.pages', '.zip', '.tgz')
+BLOCKED_DIRS = ('data/', 'assets/', 'outputs/', 'scoresway_app/', 'sofascore_app/', 'MoP/', 'site/')
+BLOCKED_EXT = ('.parquet', '.pkl', '.pickle', '.feather', '.csv', '.xlsx', '.docx', '.pdf', '.pages', '.zip', '.tgz')
 MAX_MB = 25
 
 
