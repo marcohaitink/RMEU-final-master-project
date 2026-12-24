@@ -42,11 +42,43 @@ def test_round_labels():
 # ---- safety: the public repository refuses data and third-party files
 def test_commit_check_blocks_data():
     import check_commit as cc
-    for p in ['data/x.parquet', 'assets/players/a.png', 'outputs/store/x.csv', 'scoresway_app/app.py', 'a/b.pkl',
+    for p in ['data/x.parquet', 'assets/players/a.png', 'outputs/store/x.csv', 'scoresway_app/app.py',
+              'sofascore_app/serie_a_ratings.csv', 'elsewhere/ratings.csv', 'a/b.pkl',
               'report.docx', 'site.tgz']:
         assert cc.is_blocked(p), p
     for p in ['fmptool/leagues.py', 'docs/mop/club.js', 'CLAUDE.md', 'principles/safety.md']:
         assert not cc.is_blocked(p), p
+
+
+def test_no_blocked_file_is_tracked():
+    """SofaScore ratings sat in the public repository until 24 Dec: the check only looked at newly staged files."""
+    import subprocess
+    import check_commit as cc
+    p = subprocess.run(['git', 'ls-files', '-z'], cwd=ROOT, capture_output=True, text=True)
+    if p.returncode: return                             # not a git checkout
+    bad = [f for f in p.stdout.split('\0') if f and cc.is_blocked(f)]
+    assert not bad, bad
+
+
+def test_site_copy_leaves_out_drafts_and_refuses_data():
+    import tempfile
+    import stage_site
+    with tempfile.TemporaryDirectory() as d:
+        src, dst = Path(d) / 'docs', Path(d) / 'out'
+        for f in ['index.html', 'README.md', 'build_blog.py', 'blog/index.html', 'blog/drafts/x.md', 'mop/data/a.json']:
+            (src / f).parent.mkdir(parents=True, exist_ok=True); (src / f).write_text('x')
+        assert stage_site.stage(src, dst) == []
+        got = sorted(p.relative_to(dst).as_posix() for p in dst.rglob('*') if p.is_file())
+        assert got == ['.nojekyll', 'blog/index.html', 'index.html', 'mop/data/a.json']
+        (src / 'mop/ratings.csv').write_text('x')
+        assert stage_site.stage(src, dst) == ['mop/ratings.csv: data file or notebook']
+
+
+def test_review_comment_does_not_cancel_the_review():
+    """24 Dec: the review's comment started a second run in the same concurrency group and cancelled the review."""
+    f = ROOT / '.github' / 'workflows' / 'claude-review.yml'
+    if f.exists():
+        assert 'group: claude-review-${{ github.event_name }}' in f.read_text(encoding='utf-8')
 
 
 def test_generated_site_data_is_ignored():

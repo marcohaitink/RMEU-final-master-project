@@ -4,6 +4,7 @@
 #   scripts/publish.sh "message"        code -> a new branch + pull request (CI and Claude review run on it;
 #                                       merge it on GitHub); the website is left alone
 #   scripts/publish.sh --site-only      only republish the website (after the weekly update, once Marco says OK)
+#   scripts/publish.sh --dry-run        build the website commit but do not push it
 #   scripts/publish.sh --no-checks ...  skip python scripts/check.py (not recommended)
 #
 # Nothing is pushed to main directly: main changes only through merged pull requests.
@@ -17,9 +18,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
-SITE_ONLY=0; CHECKS=1; MSG=""
+SITE_ONLY=0; CHECKS=1; DRY=0; MSG=""
 for a in "$@"; do
-  case "$a" in --site-only) SITE_ONLY=1 ;; --no-checks) CHECKS=0 ;; *) MSG="$a" ;; esac
+  case "$a" in --site-only) SITE_ONLY=1 ;; --no-checks) CHECKS=0 ;; --dry-run) DRY=1; SITE_ONLY=1 ;; *) MSG="$a" ;; esac
 done
 MSG="${MSG:-Update $(date +%Y-%m-%d)}"
 REMOTE="$(git remote get-url origin)"
@@ -41,14 +42,13 @@ if [ "$SITE_ONLY" = 0 ]; then
     BRANCH="update/$(date +%Y%m%d)-${SLUG:-changes}"
     git commit -q -m "$MSG"                       # stays on the current branch; only the push goes to $BRANCH
     git push -q origin "HEAD:refs/heads/$BRANCH"
-    if command -v gh >/dev/null; then
-      # title and body are given: --fill needs a local branch called $BRANCH, and there is none
-      gh pr create --base main --head "$BRANCH" --title "$MSG" --body "$(git log --format='- %s' origin/main..HEAD | sort -u)
+    REPO="$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')"
+    BODY="$(git log --format='- %s' origin/main..HEAD | sort -u)
 
-Checked with \`python scripts/check.py\` before pushing." || echo "Pull request not created: open it on GitHub from $BRANCH."
-    else
-      echo "Open the pull request: https://github.com/$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')/pull/new/$BRANCH"
-    fi
+Checked with \`python scripts/check.py\` before pushing."
+    # REST call, not `gh pr create`: cloud sessions do not have GitHub's GraphQL API, which that command needs
+    gh api "repos/$REPO/pulls" -f title="$MSG" -f head="$BRANCH" -f base=main -f body="$BODY" -q .html_url 2>/dev/null \
+      || echo "Open the pull request: https://github.com/$REPO/pull/new/$BRANCH"
     echo "code: pushed to $BRANCH - merge the pull request on GitHub once CI and the review pass,"
     echo "      then: git pull --rebase origin main   (drops the local commit once it is merged)"
   fi
@@ -58,22 +58,18 @@ fi
 
 # ---- 2. website -> gh-pages (a fresh one-commit branch)
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-rsync -a --exclude 'blog/drafts/' --exclude '*.py' --exclude '__pycache__/' --exclude 'README.md' --exclude '.DS_Store' \
-  docs/ "$TMP/"
-touch "$TMP/.nojekyll"                 # serve files as they are (no Jekyll processing)
-bad=$(cd "$TMP" && find . -type f \( -name '*.parquet' -o -name '*.pkl' -o -name '*.pickle' -o -name '*.csv' -o -name '*.ipynb' \) | head -5)
-big=$(cd "$TMP" && find . -type f -size +25M | head -5)
-if [ -n "$bad$big" ]; then
-  echo "Not published - these must not go online:"; echo "$bad"; echo "$big"; exit 1
-fi
+python3 scripts/stage_site.py docs "$TMP"      # copies the site, refuses data files and files over 25 MB
 SIZE=$(du -sh "$TMP" | cut -f1); N=$(find "$TMP" -type f | wc -l | tr -d ' ')
 STAMP=$(grep -o "dataThrough: '[^']*'" docs/assets/js/site.js | cut -d"'" -f2)
 (
   cd "$TMP"
   git init -q -b gh-pages
   git add -A
-  git -c user.name="$(git -C "$ROOT" config user.name)" -c user.email="$(git -C "$ROOT" config user.email)" \
+  NAME="$(git -C "$ROOT" config user.name || true)"; MAIL="$(git -C "$ROOT" config user.email || true)"
+  git -c user.name="${NAME:-Squadra}" -c user.email="${MAIL:-squadra@users.noreply.github.com}" \
     commit -q -m "Squadra website - data to ${STAMP:-?} - $(date +%Y-%m-%d)"
+  if [ "$DRY" = 1 ]; then exit 0; fi
   git push -q --force "$REMOTE" gh-pages:gh-pages
 )
+if [ "$DRY" = 1 ]; then echo "gh-pages: dry run, nothing pushed ($N files, $SIZE)."; exit 0; fi
 echo "gh-pages: pushed ($N files, $SIZE). The website updates in a minute or two."
