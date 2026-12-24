@@ -42,14 +42,13 @@ if [ "$SITE_ONLY" = 0 ]; then
     BRANCH="update/$(date +%Y%m%d)-${SLUG:-changes}"
     git commit -q -m "$MSG"                       # stays on the current branch; only the push goes to $BRANCH
     git push -q origin "HEAD:refs/heads/$BRANCH"
-    if command -v gh >/dev/null; then
-      # title and body are given: --fill needs a local branch called $BRANCH, and there is none
-      gh pr create --base main --head "$BRANCH" --title "$MSG" --body "$(git log --format='- %s' origin/main..HEAD | sort -u)
+    REPO="$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')"
+    BODY="$(git log --format='- %s' origin/main..HEAD | sort -u)
 
-Checked with \`python scripts/check.py\` before pushing." || echo "Pull request not created: open it on GitHub from $BRANCH."
-    else
-      echo "Open the pull request: https://github.com/$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')/pull/new/$BRANCH"
-    fi
+Checked with \`python scripts/check.py\` before pushing."
+    # REST call, not `gh pr create`: cloud sessions do not have GitHub's GraphQL API, which that command needs
+    gh api "repos/$REPO/pulls" -f title="$MSG" -f head="$BRANCH" -f base=main -f body="$BODY" -q .html_url 2>/dev/null \
+      || echo "Open the pull request: https://github.com/$REPO/pull/new/$BRANCH"
     echo "code: pushed to $BRANCH - merge the pull request on GitHub once CI and the review pass,"
     echo "      then: git pull --rebase origin main   (drops the local commit once it is merged)"
   fi
