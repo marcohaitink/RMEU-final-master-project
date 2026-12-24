@@ -86,6 +86,16 @@ def test_download_finds_seasons_on_disk():
                    ('UEFA Champions League', '2026/2027', 'cup1')]
 
 
+def test_new_season_is_not_skipped_silently():
+    import datetime
+    import download_events as de
+    assert leagues.expected_season(datetime.date(2027, 7, 31)) == '2026-2027'
+    assert leagues.expected_season(datetime.date(2027, 8, 1)) == '2027-2028'
+    e = [dict(league='Serie A', season='2025/2026', id='a'), dict(league='Serie A', season='2026/2027', id='b')]
+    assert de.old_season_warnings(e, '2026-2027') == []
+    assert len(de.old_season_warnings(e, '2027-2028')) == 1
+
+
 def test_review_comment_does_not_cancel_the_review():
     """24 Dec: the review's comment started a second run in the same concurrency group and cancelled the review."""
     f = ROOT / '.github' / 'workflows' / 'claude-review.yml'
