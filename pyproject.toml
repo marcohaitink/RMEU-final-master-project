@@ -26,6 +26,11 @@ notebooks = [
     "nbstripout>=0.7",     # strips notebook outputs on commit (see README)
 ]
 
+dev = [
+    "pytest>=8",           # python scripts/check.py runs the tests without it too
+    "playwright>=1.45",    # site smoke checks; then once: playwright install chromium
+]
+
 [tool.setuptools.packages.find]
 include = ["fmptool*"]
 

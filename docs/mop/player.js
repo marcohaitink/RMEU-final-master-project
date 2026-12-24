@@ -1,5 +1,5 @@
 /* Squadra · player page. Data from scripts/build_site.py (docs/mop/data/<league>/<season>/clubs/<club>.{json,
-   ratings.json,players.json}). Route: player.html#<league>/<season>/<club>/<player>. Ratings and stats are league-only;
+   ratings.json,players.json (index), players/<player>.json}). Route: player.html#<league>/<season>/<club>/<player>. Ratings and stats are league-only;
    European matches are listed with minutes only. Pitch helpers (PG, SX, SY, BLUE) come from maps.js. */
 const $=id=>document.getElementById(id);
 let L=null,C=null,RT=null,P=null,PR=null,BASE='';
@@ -18,7 +18,8 @@ async function boot(){const {lg,se,cl,pl}=route();BASE=`data/${lg}/${se}/`;
  C=Object.assign({key},L.teams[key],await getJSON(BASE+`clubs/${cl}.json`));
  RT=await getJSON(BASE+`clubs/${cl}.ratings.json`).catch(()=>null);PR=await getJSON(BASE+`clubs/${cl}.players.json`);
  const name=Object.keys(PR).find(n=>PR[n].slug===pl);if(!name){$('pl-name').textContent='Player not found';return}
- P=PR[name];P.r=RT&&RT.players[name];render()}
+ P=PR[name].stats?PR[name]:await getJSON(BASE+`clubs/${cl}.players/${pl}.json`);   // index entry -> full profile
+ P.r=RT&&RT.players[name];render()}
 
 function header(){const b=P.bio||{},a=age(b.birth_date);document.title=`${P.name} · ${C.name} · Squadra`;
  if(C.col)document.documentElement.style.setProperty('--club',C.col);

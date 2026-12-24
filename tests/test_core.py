@@ -1,0 +1,90 @@
+"""Unit tests that need no data: run with `python scripts/check.py --only unit` or `pytest tests`.
+Each one pins a rule or a bug fixed before, so it cannot come back."""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / 'scripts'))
+
+import pandas as pd  # noqa: E402
+from fmptool import leagues  # noqa: E402
+
+
+# ---- leagues
+def test_league_lookup():
+    assert leagues.get('la-liga').name == 'La Liga'
+    assert leagues.get('Primera-Divisi-n').key == 'la-liga'
+    assert leagues.get('UEFA Champions League').key == 'ucl'
+    assert leagues.is_europe('uecl') and not leagues.is_europe('serie-a')
+    assert leagues.season_key('2026/27') == '2026-2027'
+    assert leagues.of_folder('UEFA-Europa-League_2026-2027_abc').key == 'uel'
+    assert len(leagues.LEAGUES) == 8
+
+
+# ---- round labels (weekly freeze across competitions, 10 Dec)
+def _fx(rows):
+    cols = ['match_id', 'date', 'time', 'week', 'stage', 'home_id', 'away_id']
+    return pd.DataFrame(rows, columns=cols)
+
+
+def test_round_labels():
+    import build_reports as br
+    fx = _fx([['a', '2026-12-09', '20:00', 6, 'League Stage', 'x', 'y'],
+              ['b', '2027-02-17', '20:00', None, 'Round of 16', 'x', 'z'],
+              ['c', '2027-03-10', '20:00', None, 'Round of 16', 'z', 'x'],
+              ['d', '2026-07-22', '18:00', None, '2nd Qualifying Round', 'q', 'r']])
+    lab = {r.match_id: br._label('ucl', r._asdict(), fx) for r in fx.itertuples()}
+    assert lab == {'a': 'UCL MD6', 'b': 'UCL R16 1st leg', 'c': 'UCL R16 2nd leg', 'd': 'UCL Q2'}
+    assert br._label('serie-a', {'week': 15}, fx) == 'GW15'
+
+
+# ---- safety: the public repository refuses data and third-party files
+def test_commit_check_blocks_data():
+    import check_commit as cc
+    for p in ['data/x.parquet', 'assets/players/a.png', 'outputs/store/x.csv', 'scoresway_app/app.py', 'a/b.pkl',
+              'report.docx', 'site.tgz']:
+        assert cc.is_blocked(p), p
+    for p in ['fmptool/leagues.py', 'docs/mop/club.js', 'CLAUDE.md', 'principles/safety.md']:
+        assert not cc.is_blocked(p), p
+
+
+def test_generated_site_data_is_ignored():
+    gi = (ROOT / '.gitignore').read_text()
+    for line in ['/data/', '/assets/', '/outputs/', '/docs/mop/data/', '/docs/mop/img/', '/docs/reports/']:
+        assert line in gi, line
+
+
+# ---- argparse prefix trap (9 Dec: `--out` was read as `--outlet` and every request got HTTP 403)
+def test_no_abbreviated_options():
+    for f in ['scripts/download_events.py', 'scripts/weekly_update.py', 'scripts/build_site.py',
+              'scripts/build_reports.py', 'scripts/check.py', 'scoresway_app/scoresway_fixtures.py',
+              'scoresway_app/scoresway_matchevents.py']:
+        p = ROOT / f
+        if not p.exists(): continue                     # scoresway_app is local only
+        src = p.read_text(encoding='utf-8')
+        for call in re.findall(r'ArgumentParser\((.*?)\)\n', src, re.S):
+            assert 'allow_abbrev=False' in call, f'{f}: ArgumentParser without allow_abbrev=False'
+
+
+# ---- player pitch maps (15 Dec): aerial losses flipped to the loser's frame, regain -> shot within 10 s
+def test_role_maps():
+    from fmptool.rating import profile
+    base = dict(match_id='m', periodId=1, team_id='A', team='A', player='p', role='CB', is_gk=False,
+                set_piece=False, end_x=None, end_y=None, xg_proxy=None, duel_loser_id=None, event_id=None)
+    rows = [dict(base, action_id=1, t=100, player_id='p1', type='recovery', result='success', x=40, y=30),
+            dict(base, action_id=2, t=105, player_id='p2', type='pass', result='success', x=45, y=30, end_x=80,
+                 end_y=40),
+            dict(base, action_id=3, t=108, player_id='p3', type='shot', result='fail', x=85, y=45),
+            dict(base, action_id=4, t=300, player_id='p1', type='recovery', result='success', x=20, y=50),
+            dict(base, action_id=5, t=400, player_id='p4', type='aerial', result='success', x=70, y=20, team_id='B',
+                 team='B', duel_loser_id='p1')]
+    a = pd.DataFrame(rows)
+    shots = pd.DataFrame({c: pd.Series(dtype=float) for c in ['x', 'y', 'psxg', 'gm_y', 'gm_z', 't']}
+                         | {c: pd.Series(dtype=object) for c in ['keeper_id', 'goal', 'penalty', 'match_id']})
+    m = profile._role_maps(a, shots)
+    reg = m['p1']['regains']
+    assert [r[2] for r in reg] == [1, 0]                # first regain led to a shot within 10 s, the second did not
+    lost = [d for d in m['p1']['duels'] if d[2] == 'a']
+    assert lost == [[30.0, 80.0, 'a', 0]]               # flipped: 100 - 70, 100 - 20
+    assert m['p3'].get('receptions', {}).get('n') == 1  # p3 received p2's pass

@@ -10,6 +10,11 @@ BLOCKED_EXT = ('.parquet', '.pkl', '.pickle', '.feather', '.xlsx', '.docx', '.pd
 MAX_MB = 25
 
 
+def is_blocked(path):
+    """True for a path that must never reach the public repository (data, third-party files, the scraper)."""
+    return path.startswith(BLOCKED_DIRS) or path.lower().endswith(BLOCKED_EXT)
+
+
 def git(*args):
     return subprocess.run(['git', *args], capture_output=True, check=True).stdout
 
@@ -18,7 +23,7 @@ def main():
     staged = git('diff', '--cached', '--name-only', '--diff-filter=AM', '-z').decode().split('\0')
     problems = []
     for path in filter(None, staged):
-        if path.startswith(BLOCKED_DIRS) or path.lower().endswith(BLOCKED_EXT):
+        if is_blocked(path):
             problems.append(f'{path}: data or third-party file - must stay local')
             continue
         blob = git('show', f':{path}')

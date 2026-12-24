@@ -398,9 +398,16 @@ def build_league(key, season=None, images=True, log=print, europe=None):
                 from fmptool.rating import profile as rprof
                 prof = rprof.build_profiles(key, season)
             pl = prof.get(t, {})
+            # player pages load one small file per player; <club>.players.json is only the index (name -> slug,
+            # role, minutes), so a player page no longer downloads the whole squad's maps (~250 KB per club)
+            pdir = out / 'clubs' / f'{s}.players'
+            if pdir.exists(): shutil.rmtree(pdir)
+            index = {}
             for nm, pr in pl.items():
                 pr['slug'] = gr._slug(nm)
-            size += dump(out / 'clubs' / f'{s}.players.json', pl)
+                index[nm] = dict(slug=pr['slug'], role=pr.get('role'), min=(pr.get('usage') or {}).get('min'))
+                size += dump(pdir / f"{pr['slug']}.json", pr)
+            size += dump(out / 'clubs' / f'{s}.players.json', index)
     reps = ', '.join(f"{name[t]} ({v['kind']})" for t, v in reports.items()) or 'none'
     log(f'[{key}] {n} clubs, {n_img} headshots, data {size / 1e6:.1f} MB, reports: {reps}')
     return dict(key=key, name=lg.name, country=lg.country, season=season, season_label=meta['season_label'],
@@ -569,7 +576,7 @@ def build(keys=None, season=None, images=True):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], allow_abbrev=False)
     ap.add_argument('--league', nargs='*', default=[x.key for x in leagues.LEAGUES])
     ap.add_argument('--season', help='default: latest in the store')
     ap.add_argument('--no-images', action='store_true')

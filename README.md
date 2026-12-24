@@ -75,16 +75,26 @@ repository; point the code elsewhere with `FMPTOOL_DATA=/path/to/folder`. Logos 
 ## Every week
 
 ```bash
-# 1. download the new matches (needs the network; a league that fails is skipped)
-cd scoresway_app && python scoresway_fixtures.py --all --out "$PWD/../data/scoresway_eventing_data" && cd ..
-# 2. update everything: season store (+ archive per round), Inter's report, next-opponent freeze, change notes, site
+# Automated every Tuesday: scripts/weekly_mac.sh (launchd, 06:30) runs steps 1-3 and pushes the private data;
+# a scheduled Claude session checks it, sends a summary and publishes the site after your OK. By hand:
+# 1. download the new matches (Mac only: Scoresway answers only there; a league that fails is skipped)
+python scripts/download_events.py
+python scoresway_app/scoresway_fixtures.py --all          # never add --out
+# 2. update everything: season store (+ archive per round), ratings, Inter's report, next-opponent freeze,
+#    change notes, site
 python scripts/weekly_update.py
-# 3. read outputs/updates/changes_<season>_gwNN.md, update notes/inter-milan.md and notes/opponents/<next>.md
-# 4. after editing notes: rebuild reports and site only
+# 3. check, and sync the private data
+python scripts/check.py
+python scripts/data_sync.py push
+# 4. read outputs/updates/changes_<season>_gwNN.md, update notes/inter-milan.md and notes/opponents/<next>.md,
+#    then rebuild reports and site only
 python scripts/weekly_update.py --steps reports,site --no-images
-# 5. publish
-scripts/publish.sh
+# 5. publish the website (code changes go through a pull request: scripts/publish.sh "message")
+scripts/publish.sh --site-only
 ```
+
+Working with Claude: `CLAUDE.md` (rules, commands, environments) and `principles/` (product, design, data handling,
+definitions). Every change goes through a pull request; `python scripts/check.py` must pass first.
 
 | Task | How |
 |---|---|
@@ -95,6 +105,8 @@ scripts/publish.sh
 | Work on a phase | `scripts/start_jupyter.sh`, open `notebooks/gamemodel/0x_….ipynb` |
 | Write a blog post | see `docs/README.md` |
 | Publish only the website | `scripts/publish.sh --site-only` |
+| Code change -> pull request | `scripts/publish.sh "message"` (CI + Claude review, merge on GitHub) |
+| Run every check | `python scripts/check.py` (`--only unit,data,ratings,site`) |
 
 CSS and JS links carry a version tag (`?v=…`): change it when those files change so browsers load the new version.
 

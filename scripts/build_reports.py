@@ -318,7 +318,7 @@ def ensure_next_frozen(league=None, team=None, season=None, D=None, rerender=Fal
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], allow_abbrev=False)
     ap.add_argument('--league', default=HOME['league'], help=f'league key: {", ".join(x.key for x in leagues.LEAGUES)}')
     ap.add_argument('--season', help='e.g. 2026-2027 (default: latest on disk)')
     ap.add_argument('--team', action='append', default=[], help='club (repeatable)')

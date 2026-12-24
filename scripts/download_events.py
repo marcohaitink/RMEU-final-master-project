@@ -26,7 +26,8 @@ import scoresway_matchevents as sm  # noqa: E402
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 allow_abbrev=False)
     ap.add_argument('--ids', default=str(ROOT / 'scoresway_app' / 'seriaA_26_27.json'), help='season-id file (as uploaded to the app)')
     ap.add_argument('--out', dest='out_dir', default=str(ROOT / 'data' / 'scoresway_eventing_data'))
     ap.add_argument('--league', nargs='*', help='only these leagues / cups (names as in the id file)')
