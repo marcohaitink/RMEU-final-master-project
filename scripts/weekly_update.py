@@ -2,8 +2,8 @@
 
 Every week, in this order:
 
-    1. download (separate, needs the network; skips a league that fails):
-         cd scoresway_app && python scoresway_fixtures.py --all --out /Users/marco/Documents/RMEU/FMP/data/scoresway_eventing_data
+    1. download (separate, Mac only - Scoresway answers only there; skips a league that fails):
+         python scripts/download_events.py ; python scoresway_app/scoresway_fixtures.py --all   (never --out)
     2. update everything (this script):
          python scripts/weekly_update.py
     3. read outputs/updates/changes_<season>_gwNN.md, then write or update the analyst notes:
@@ -224,7 +224,7 @@ def step_notes(counts, rep):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], allow_abbrev=False)
     ap.add_argument('--steps', default=','.join(STEPS), help=f'comma-separated, from {",".join(STEPS)}')
     ap.add_argument('--league', nargs='*', default=[x.key for x in leagues.LEAGUES])
     ap.add_argument('--no-images', action='store_true')
