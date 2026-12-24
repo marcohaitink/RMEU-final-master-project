@@ -74,6 +74,13 @@ def test_site_copy_leaves_out_drafts_and_refuses_data():
         assert stage_site.stage(src, dst) == ['mop/ratings.csv: data file or notebook']
 
 
+def test_review_comment_does_not_cancel_the_review():
+    """24 Dec: the review's comment started a second run in the same concurrency group and cancelled the review."""
+    f = ROOT / '.github' / 'workflows' / 'claude-review.yml'
+    if f.exists():
+        assert 'group: claude-review-${{ github.event_name }}' in f.read_text(encoding='utf-8')
+
+
 def test_generated_site_data_is_ignored():
     gi = (ROOT / '.gitignore').read_text()
     for line in ['/data/', '/assets/', '/outputs/', '/docs/mop/data/', '/docs/mop/img/', '/docs/reports/']:
