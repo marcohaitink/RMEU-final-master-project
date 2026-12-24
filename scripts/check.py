@@ -114,6 +114,9 @@ def check_data(R, keys):
         sd = _current(key)
         if sd is None:
             R.skip('data', key, 'no season folder'); continue
+        folder_season, now = leagues.latest_season(key), leagues.expected_season()
+        R.add('data', folder_season >= now, f'{key}: season being played is downloaded',
+              f'newest folder is {folder_season}, {now} has started: download_events.py --ids FILE, once')
         need = ['_fixtures.csv', '_clubs.csv'] + ([] if leagues.is_europe(key) else ['_coaches.csv'])
         miss = [n for n in need if not (sd / n).exists()]
         R.add('data', not miss, f'{key}: calendar files', f'missing {miss}' if miss else '')

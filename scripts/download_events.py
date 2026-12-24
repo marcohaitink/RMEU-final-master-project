@@ -6,7 +6,7 @@ weekly run needs no id file. Run it before the weekly update:
 
     python scripts/download_events.py                 # current season of every league and cup in the file
     python scripts/download_events.py --league "Serie A" "UEFA Champions League"
-    python scripts/download_events.py --all-seasons   # every season on disk / in the file (older cup seasons too: slower)
+    python scripts/download_events.py --all-seasons   # every season on disk / in the file (slower)
     python scripts/download_events.py --dry-run       # list what would run, no network
     python scripts/download_events.py --ids scoresway_app/seasons_all.json    # from a file: needed once for a new
                                                       # season, whose folders do not exist yet
@@ -38,6 +38,16 @@ def entries_on_disk(data_dir):
     return out
 
 
+def old_season_warnings(entries, expected):
+    """One warning per league / cup whose newest folder is older than the season being played: folders cannot show a
+    season that has not been downloaded yet, so its first run needs --ids."""
+    latest = {}
+    for e in entries:
+        latest[e['league']] = max(latest.get(e['league'], ''), e['season'].replace('/', '-'))
+    return [f'{lg}: newest season on disk is {s}, {expected} is being played - run once with --ids FILE'
+            for lg, s in latest.items() if s < expected]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  allow_abbrev=False)
@@ -57,7 +67,8 @@ def main():
         ids = Path(a.ids)
         entries, problems = app.parse_upload(ids.name, ids.read_text(encoding='utf-8'))
     else:
-        entries, problems = entries_on_disk(a.out_dir), []
+        entries = entries_on_disk(a.out_dir)
+        problems = old_season_warnings(entries, leagues.expected_season())
     for p in problems:
         print('!', p)
     if a.league:
