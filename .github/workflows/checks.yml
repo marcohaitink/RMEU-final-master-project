@@ -1,0 +1,55 @@
+# Runs on every pull request and on main: the safety check on the changed files, the unit tests and the page-code
+# checks of scripts/check.py. Data, rating and browser checks need the private data and run on the Mac or in a
+# cloud session instead (python scripts/check.py).
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install
+        run: pip install -e ".[dev]"
+
+      - name: No data or third-party files in the change
+        if: github.event_name == 'pull_request'
+        run: |
+          git diff --name-only --diff-filter=AM "origin/${{ github.base_ref }}...HEAD" > changed.txt
+          python - <<'EOF'
+          import sys
+          sys.path.insert(0, 'scripts')
+          import check_commit as cc
+          from pathlib import Path
+          bad = []
+          for p in Path('changed.txt').read_text().split():
+              if cc.is_blocked(p):
+                  bad.append(f'{p}: data or third-party file')
+              elif Path(p).exists() and Path(p).stat().st_size > cc.MAX_MB * 1e6:
+                  bad.append(f'{p}: larger than {cc.MAX_MB} MB')
+          print('\n'.join(bad) or 'changed files OK')
+          sys.exit(1 if bad else 0)
+          EOF
+
+      - name: Unit tests and page code
+        run: python scripts/check.py --only unit,site

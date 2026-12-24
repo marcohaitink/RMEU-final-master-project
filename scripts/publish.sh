@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Publish Squadra: commit the code to `main`, then rebuild the `gh-pages` branch from docs/ and force-push it.
 #
-#   scripts/publish.sh                  commit message defaults to "Update <date>"
-#   scripts/publish.sh "message"
-#   scripts/publish.sh --site-only      skip the main commit, only republish the website
+#   scripts/publish.sh "message"        code -> a new branch + pull request (CI and Claude review run on it;
+#                                       merge it on GitHub); the website is left alone
+#   scripts/publish.sh --site-only      only republish the website (after the weekly update, once Marco says OK)
+#   scripts/publish.sh --no-checks ...  skip python scripts/check.py (not recommended)
+#
+# Nothing is pushed to main directly: main changes only through merged pull requests.
 #
 # Run scripts/weekly_update.py first: it rebuilds the reports and the site data (docs/mop, docs/reports).
 #
@@ -14,25 +17,40 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
-SITE_ONLY=0; MSG=""
-for a in "$@"; do [ "$a" = "--site-only" ] && SITE_ONLY=1 || MSG="$a"; done
+SITE_ONLY=0; CHECKS=1; MSG=""
+for a in "$@"; do
+  case "$a" in --site-only) SITE_ONLY=1 ;; --no-checks) CHECKS=0 ;; *) MSG="$a" ;; esac
+done
 MSG="${MSG:-Update $(date +%Y-%m-%d)}"
 REMOTE="$(git remote get-url origin)"
 
 python3 docs/build_blog.py            # published posts only: drafts are left out
+if [ "$CHECKS" = 1 ]; then
+  python3 scripts/check.py --report outputs/checks/latest.md || { echo "Not published: checks failed (outputs/checks/latest.md)."; exit 1; }
+fi
 
-# ---- 1. code -> main
+# ---- 1. code -> a branch and a pull request (never straight to main)
 if [ "$SITE_ONLY" = 0 ]; then
   git rm -r -q --cached --ignore-unmatch docs/reports docs/mop/data docs/mop/img docs/mop/logos docs/mop/reports
   git add -A
   python3 scripts/check_commit.py || { git reset -q; exit 1; }
   if git diff --cached --quiet; then
-    echo "main: nothing to commit."
+    echo "code: nothing to commit."
   else
-    git commit -q -m "$MSG"
-    git push -q origin HEAD:main
-    echo "main: pushed."
+    SLUG="$(echo "$MSG" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | cut -c1-40 | sed 's/-$//')"
+    BRANCH="update/$(date +%Y%m%d)-${SLUG:-changes}"
+    git commit -q -m "$MSG"                       # stays on the current branch; only the push goes to $BRANCH
+    git push -q origin "HEAD:refs/heads/$BRANCH"
+    if command -v gh >/dev/null; then
+      gh pr create --fill --base main --head "$BRANCH" || true
+    else
+      echo "Open the pull request: https://github.com/$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')/pull/new/$BRANCH"
+    fi
+    echo "code: pushed to $BRANCH - merge the pull request on GitHub once CI and the review pass,"
+    echo "      then: git pull --rebase origin main   (drops the local commit once it is merged)"
   fi
+  echo "website: not touched - after merging, run  scripts/publish.sh --site-only"
+  exit 0
 fi
 
 # ---- 2. website -> gh-pages (a fresh one-commit branch)
