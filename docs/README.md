@@ -26,7 +26,7 @@ cd docs && python3 -m http.server 8000   # then open http://localhost:8000
 ## Update the report
 1. Rebuild it: run `notebooks/gamemodel/99_report.ipynb`, or `python scripts/weekly_update.py` after a new game week.
    Both write `docs/reports/model-of-play.html` directly.
-2. Edit `SITE.dataThrough` / `SITE.updated` in `assets/js/site.js` (and the hero numbers in `index.html`).
+2. The footer's dates are filled in when publishing (`scripts/stage_site.py`): nothing to edit in `site.js`.
 3. Publish: `scripts/publish.sh` from the repository root.
 
 ## Add or rename a tab

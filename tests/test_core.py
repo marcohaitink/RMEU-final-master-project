@@ -110,6 +110,24 @@ def test_review_comment_does_not_cancel_the_review():
         assert 'group: claude-review-${{ github.event_name }}' in f.read_text(encoding='utf-8')
 
 
+def test_footer_date_comes_from_the_site_data():
+    """24 Dec: the date was written into site.js on the Mac, so publishing from a cloud session showed an old one."""
+    import json
+    import tempfile
+    import stage_site
+    with tempfile.TemporaryDirectory() as d:
+        src, dst = Path(d) / 'docs', Path(d) / 'out'
+        (src / 'assets/js').mkdir(parents=True); (src / 'mop/data').mkdir(parents=True)
+        original = (ROOT / 'docs/assets/js/site.js').read_text(encoding='utf-8')
+        (src / 'assets/js/site.js').write_text(original, encoding='utf-8')
+        idx = dict(built='2026-12-29T07:01:02', home=dict(league='serie-a'), leagues=[dict(key='serie-a', week=17)])
+        (src / 'mop/data/index.json').write_text(json.dumps(idx))
+        assert stage_site.stage(src, dst) == []
+        out = (dst / 'assets/js/site.js').read_text(encoding='utf-8')
+        assert "updated: '29 Dec 2026'" in out and "dataThrough: 'Matchweek 17'" in out
+        assert (src / 'assets/js/site.js').read_text(encoding='utf-8') == original
+
+
 def test_generated_site_data_is_ignored():
     gi = (ROOT / '.gitignore').read_text()
     for line in ['/data/', '/assets/', '/outputs/', '/docs/mop/data/', '/docs/mop/img/', '/docs/reports/']:

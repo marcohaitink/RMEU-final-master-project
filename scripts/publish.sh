@@ -60,7 +60,7 @@ fi
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 python3 scripts/stage_site.py docs "$TMP"      # copies the site, refuses data files and files over 25 MB
 SIZE=$(du -sh "$TMP" | cut -f1); N=$(find "$TMP" -type f | wc -l | tr -d ' ')
-STAMP=$(grep -o "dataThrough: '[^']*'" docs/assets/js/site.js | cut -d"'" -f2)
+STAMP=$(grep -o "dataThrough: '[^']*'" "$TMP/assets/js/site.js" | cut -d"'" -f2)
 (
   cd "$TMP"
   git init -q -b gh-pages

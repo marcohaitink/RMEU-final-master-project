@@ -17,7 +17,7 @@ Writes into docs/mop/ (served by GitHub Pages with the rest of docs/):
     data/europe/<season>/<ucl|uel|uecl>.json          European cups: league-phase table and every match (calendar
                                                       only - metrics stay league-only); clubs of the 150 also get a
                                                       `europe` block on their club page, index.json an `europe` list
-and updates the data stamp in docs/assets/js/site.js (SITE.dataThrough / SITE.updated).
+The dates in the site's footer (SITE.updated) are filled in from index.json when publishing (scripts/stage_site.py).
 
 Run after `store.build_all()` and `scripts/build_reports.py` (the reports are copied, not built here). Everything a
 page shows is derived: per-match rates, shares, percentiles, smoothed grids, and small plotted sets (shots, crosses,
@@ -534,16 +534,8 @@ def frozen_entry(man, key, season, stem):
                      f"({lab}, {m['date']}) · data to {man['status']}")
 
 
-def stamp_site(home):
-    """SITE.dataThrough / SITE.updated in docs/assets/js/site.js from the home league's store."""
-    p = paths.DOCS / 'assets' / 'js' / 'site.js'; s = p.read_text(encoding='utf-8')
-    s = re.sub(r"dataThrough: '[^']*'", f"dataThrough: 'Matchweek {home['week']}'", s)
-    s = re.sub(r"updated: '[^']*'", f"updated: '{datetime.date.today().strftime('%-d %b %Y')}'", s)
-    p.write_text(s, encoding='utf-8')
-
-
 def build(keys=None, season=None, images=True):
-    """Build the site data of `keys` (default: every league) and update index.json and the site.js stamp; the other
+    """Build the site data of `keys` (default: every league) and update index.json; the other
     leagues in index.json are kept as they are. Returns {league: summary}."""
     gr.ASSETS_DIR = str(paths.ASSETS_DIR)
     for k, v in DISPLAY.items(): gc.set_team_name(k, v)
@@ -569,7 +561,6 @@ def build(keys=None, season=None, images=True):
             sorted({r['href']: r for r in fz if r.get('date', '') >= datetime.date.today().isoformat()}.values(),
                    key=lambda r: r.get('date', ''))                  # played matches drop out
     dump(idx_path, idx)
-    if HOME['league'] in have: stamp_site(have[HOME['league']])
     tot = sum(f.stat().st_size for f in MOP.rglob('*') if f.is_file())
     print(f'docs/mop: {tot / 1e6:.1f} MB in total')
     return done
