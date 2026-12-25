@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Team Analysis · Squadra</title>
+<meta name="robots" content="noindex"><link rel="canonical" href="team-analysis.html">
+<script>/* the Model of Play tab is now Team Analysis; old report links (#section) go to Inter's report */
+var h = location.hash;
+if (!h || h === '#explore') location.replace('team-analysis.html' + h);
+else fetch('mop/data/index.json').then(function (r) { return r.json(); }).then(function (idx) {
+  var L = idx.leagues.filter(function (x) { return x.key === idx.home.league; })[0];
+  var live = L && L.reports.filter(function (x) { return x.kind === 'live'; })[0];
+  location.replace(live ? 'mop/' + live.href + h : 'team-analysis.html');
+}).catch(function () { location.replace('team-analysis.html'); });
+</script></head><body><p><a href="team-analysis.html">Team Analysis</a></p></body></html>
