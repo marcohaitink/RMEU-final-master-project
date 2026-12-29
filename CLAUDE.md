@@ -18,7 +18,7 @@ ratings and roles (live: player pages), Squad Audit, Coach Audit, Candidate Sear
 
 ## Where things are
 - `fmptool/` the package: `gamemodel/` (Team Analysis), `rating/` (VAEP-style ratings, post-shot xG, roles),
-  `common/` (loading, plots), `leagues.py` (8 leagues + `EUROPE`), `paths.py` (env overrides: `FMPTOOL_DATA`,
+  `common/` (loading, plots), `leagues.py` (8 leagues, `EUROPE`, `CLUB_ONLY`), `paths.py` (env overrides: `FMPTOOL_DATA`,
   `FMPTOOL_ASSETS`, `FMPTOOL_ROOT`).
 - `scripts/` pipelines: `download_events.py`, `weekly_update.py`, `build_reports.py`, `build_site.py`, `rating_*.py`,
   `check.py` (the check harness), `data_sync.py` (private data repo), `publish.sh`, `check_commit.py`.
@@ -80,6 +80,7 @@ readability). Definitions of coordinates, possession, roles, xG etc.: `principle
 ## Current state (update when it changes)
 - Live: Team Analysis (8 leagues, 150 clubs), Inter's report, frozen next-opponent reports + builder, European
   calendars and league-phase tables, player ratings and FM-style roles with role-specific pitch maps.
+- Collected, not used yet: Inter U23 (Serie C, that club's matches only, `leagues.CLUB_ONLY`).
 - In progress: role definitions. Parked: European light report for opponents outside the 150 (first needed
   Slovan Bratislava, UCL MD8, 27 Jan 2027); logos for European clubs outside the 150; cross-league adjustment.
 - Next: Squad Audit, Coach Audit, then Candidate Search, ROI Model, Squad builder.

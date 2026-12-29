@@ -86,6 +86,20 @@ def test_download_finds_seasons_on_disk():
                    ('UEFA Champions League', '2026/2027', 'cup1')]
 
 
+def test_serie_c_keeps_only_inter_u23():
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    import download_events as de
+    u23 = leagues.only_team('serie-c')[0]
+    game = lambda i, h, a: {'matchInfo': {'id': i, 'contestant': [{'id': h}, {'id': a}]}}
+    feed = lambda session, outlet, tmcl: [game('m1', u23, 'x'), game('m2', 'x', 'y'), game('m3', 'y', u23)]
+    listed = de.one_club_only(feed, [dict(league='Serie C', id='c'), dict(league='Serie A', id='a'),
+                                     dict(league='', id='z')])
+    assert [m['matchInfo']['id'] for m in listed(None, None, 'c')] == ['m1', 'm3']
+    assert len(listed(None, None, 'a')) == 3 and len(listed(None, None, 'z')) == 3
+    # collected, but outside the leagues that get reports, percentiles and ratings
+    assert 'serie-c' not in [x.key for x in leagues.LEAGUES] and leagues.only_team('serie-a') is None
+
+
 def test_new_season_is_not_skipped_silently():
     import datetime
     import download_events as de

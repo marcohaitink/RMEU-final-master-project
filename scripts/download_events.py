@@ -28,9 +28,10 @@ from fmptool import leagues  # noqa: E402
 
 
 def entries_on_disk(data_dir):
-    """[{league, season, id}] of every season folder (<competition>_<2026-2027>_<id>) of our leagues and cups."""
+    """[{league, season, id}] of every season folder (<competition>_<2026-2027>_<id>) of our leagues, cups and the
+    competitions collected for one club (leagues.CLUB_ONLY)."""
     out = []
-    for lg in leagues.LEAGUES + leagues.EUROPE:
+    for lg in leagues.LEAGUES + leagues.EUROPE + leagues.CLUB_ONLY:
         for d in sorted(Path(data_dir).glob(f'{lg.folder}_*')):
             season, _, sid = d.name[len(lg.folder) + 1:].partition('_')
             if d.is_dir() and season[4:5] == '-' and sid:
@@ -46,6 +47,27 @@ def old_season_warnings(entries, expected):
         latest[e['league']] = max(latest.get(e['league'], ''), e['season'].replace('/', '-'))
     return [f'{lg}: newest season on disk is {s}, {expected} is being played - run once with --ids FILE'
             for lg, s in latest.items() if s < expected]
+
+
+def one_club_only(list_matches, entries):
+    """Wrap the scraper's list_matches: for a competition collected for one club (Serie C: Inter U23) keep only that
+    club's matches, so the other ~1,100 matches of the season are never requested. Other seasons pass through."""
+    team = {}
+    for e in entries:
+        try:
+            t = leagues.only_team(e['league'])
+        except KeyError:                       # a season-id file can name competitions we do not know
+            continue
+        if t:
+            team[e['id']] = t[0]
+
+    def listed(session, outlet, tmcl):
+        matches = list_matches(session, outlet, tmcl)
+        if tmcl not in team:
+            return matches
+        return [m for m in matches
+                if team[tmcl] in {c.get('id') for c in m.get('matchInfo', {}).get('contestant') or []}]
+    return listed
 
 
 def main():
@@ -83,12 +105,14 @@ def main():
         sys.exit('nothing to download (check --league names)')
     print(f"{len(entries)} season(s) -> {a.out_dir}")
     for e in entries:
-        print(f"  {e['league']} {e['season']}  ({e['id']})")
+        only = leagues.only_team(e['league']) if e['league'].lower() in leagues._BY else None
+        print(f"  {e['league']} {e['season']}  ({e['id']})" + (f"  - {only[1]} matches only" if only else ''))
     if a.dry_run:
         return
     if not sm.pyarrow_available():
         sys.exit('Parquet output needs pyarrow: pip install pyarrow (or run from the project venv)')
 
+    sm.list_matches = one_club_only(sm.list_matches, entries)
     app.log = lambda msg: print(f"{time.strftime('%H:%M:%S')}  {msg}", flush=True)   # app logs to its web page
     opts = {'format': 'parquet', 'delete_json': True, 'dataset': 'events', 'out': a.out_dir, 'delay': max(0.0, a.delay),
             'workers': 1, 'all_statuses': False, 'outlet': sm.DEFAULT_OUTLET, 'retry_no_events': a.retry_no_events}
