@@ -4,8 +4,9 @@ Milestones, newest first. Detailed session notes from before 24 Dec 2026 are kep
 `outputs/notes/HANDOFF_*.md`.
 
 ## December 2026
-- **29 Dec** - Inter U23 added to the event download: only their Serie C matches (`leagues.CLUB_ONLY`), with a check
-  that every played match is on disk. Not in the ratings or reports yet: one club gives no league context.
+- **29 Dec** - Serie C added to the event download (all clubs, `leagues.YOUTH`), so Inter U23 players can be compared
+  with the league and with their age group in a youth section to come. Checks: every played match is on disk, birth
+  dates are present. Not in the ratings or reports yet.
 - **24 Dec** - Workflow: `CLAUDE.md` and `principles/`, check harness (`scripts/check.py`, `tests/`), pull-request
   flow with CI and Claude review, private data repo (`scripts/data_sync.py`), cloud setup, Tuesday automation
   (`scripts/weekly_mac.sh` + scheduled Claude session), monthly maintenance session.

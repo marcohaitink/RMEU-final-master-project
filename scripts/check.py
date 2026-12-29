@@ -110,24 +110,28 @@ def check_data(R, keys):
     import pandas as pd
     if not Path(paths.DATA_ROOT).exists():
         return R.skip('data', 'event data', f'{paths.DATA_ROOT} not found')
-    for key in keys + [x.key for x in leagues.EUROPE + leagues.CLUB_ONLY]:
+    for key in keys + [x.key for x in leagues.EUROPE + leagues.YOUTH]:
         sd = _current(key)
         if sd is None:
             R.skip('data', key, 'no season folder'); continue
         folder_season, now = leagues.latest_season(key), leagues.expected_season()
         R.add('data', folder_season >= now, f'{key}: season being played is downloaded',
               f'newest folder is {folder_season}, {now} has started: download_events.py --ids FILE, once')
-        only = leagues.only_team(key)                    # a competition collected for one club: (team id, name)
-        need = ['_fixtures.csv'] if only else \
-            ['_fixtures.csv', '_clubs.csv'] + ([] if leagues.is_europe(key) else ['_coaches.csv'])
+        youth = leagues.B_TEAMS.get(key)                 # (team id, name) of the B team we collect this league for
+        need = ['_fixtures.csv', '_clubs.csv'] + (['_players.csv'] if youth else
+                                                  [] if leagues.is_europe(key) else ['_coaches.csv'])
         miss = [n for n in need if not (sd / n).exists()]
         R.add('data', not miss, f'{key}: calendar files', f'missing {miss}' if miss else '')
         if miss: continue
         fx = pd.read_csv(sd / '_fixtures.csv')
         R.add('data', fx.match_id.is_unique, f'{key}: unique match ids', f'{fx.match_id.duplicated().sum()} duplicates')
-        if only:
-            fx = fx[(fx.home_id == only[0]) | (fx.away_id == only[0])]
-            R.add('data', len(fx) > 0, f'{key}: {only[1]} is in the calendar', f'team id {only[0]} not found')
+        if youth:                                        # ages are the point: comparing a player with his age group
+            tid, name = youth
+            R.add('data', tid in set(fx.home_id), f'{key}: {name} is in the calendar', f'team id {tid} not found')
+            pl = pd.read_csv(sd / '_players.csv')
+            for who, d in (('all clubs', pl), (name, pl[pl.team_id == tid])):
+                share = d.birth_date.notna().mean() if len(d) else 0
+                R.add('data', share >= 0.9, f'{key}: birth dates, {who}', f'{share:.0%} of {len(d)} players')
         played = set(fx[fx.status == 'Played'].match_id)
         on_disk = {p.stem.rsplit('_', 1)[-1] for p in sd.glob('*.parquet')}
         ne = sd / 'no_event_data.json'
@@ -135,7 +139,7 @@ def check_data(R, keys):
         missing = played - on_disk - no_ev
         R.add('data', not missing, f'{key}: event data for played matches',
               f'{len(missing)} played matches without events (download them, or they stay out)' if missing else '')
-        if leagues.is_europe(key) or only: continue
+        if leagues.is_europe(key) or youth: continue
         st = paths.OUTPUTS / 'store' / key / sd.name.split('_')[1] / 'results.csv'
         if not st.exists():
             R.skip('data', f'{key}: store', 'no season store yet'); continue

@@ -42,23 +42,18 @@ EUROPE = [
     League('uel', 'UEFA Europa League', 'UEFA-Europa-League', 'Europe', ''),
     League('uecl', 'UEFA Conference League', 'UEFA-Conference-League', 'Europe', ''),
 ]
-# Competitions downloaded for ONE club only (B / U23 teams): event collection, not league context - with one club's
-# matches there are no league percentiles, ranks or ratings, so nothing here feeds Team Analysis or the ratings yet.
-CLUB_ONLY = [
+# Leagues of B / U23 teams, collected in full (every club, so a player can be compared with the league and with players
+# of his age). They feed the youth section to come, not Team Analysis, the ratings or the club list of LEAGUES.
+YOUTH = [
     League('serie-c', 'Serie C', 'Serie-C', 'Italy', ''),
 ]
-CLUB_ONLY_TEAM = {'serie-c': ('9nlk57kpm8hrwvzwaroxmetck', 'Inter U23')}    # Opta team id ('Internazionale II'), name
-_ALL = LEAGUES + EUROPE + CLUB_ONLY
+B_TEAMS = {'serie-c': ('9nlk57kpm8hrwvzwaroxmetck', 'Inter U23')}    # Opta team id ('Internazionale II'), name
+_ALL = LEAGUES + EUROPE + YOUTH
 _BY = {x.key: x for x in _ALL} | {x.folder.lower(): x for x in _ALL} | {x.name.lower(): x for x in _ALL}
 
 
 def is_europe(league):
     return get(league) in EUROPE
-
-
-def only_team(league):
-    """(Opta team id, name) when a competition is collected for one club only, else None."""
-    return CLUB_ONLY_TEAM.get(get(league).key)
 
 
 def get(league):
