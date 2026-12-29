@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fbf7ec">
+<link rel="icon" href="../assets/img/squadra.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Inter+Tight:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/site.css?v=20261211a">
+<link rel="stylesheet" href="club.css?v=20261211a">
+<link rel="stylesheet" href="builder.css?v=20261211a">
+<title>Tailored opponent report · Team Analysis · Squadra</title>
+</head>
+<body>
+<header id="site-header"></header>
+
+<section class="banner club-banner">
+  <div class="stripes"></div><div class="shade"></div>
+  <div class="wrap">
+    <div class="crumbs"><a href="../index.html">Home</a> / <a href="../team-analysis.html">Team Analysis</a> / Tailored opponent report</div>
+    <div class="club-head"><img id="b-logo" alt=""><h1 class="display" id="b-title">Tailored opponent report</h1></div>
+    <div class="sub" id="b-sub"></div>
+    <nav class="mop-menu" id="mop-menu" aria-label="Team Analysis"></nav>
+  </div>
+</section>
+
+<div id="mopc" class="bld">
+  <div class="b-wrap">
+    <aside class="b-steps">
+      <ol><li><a href="#st-1">Match</a></li><li><a href="#st-2">Game plan</a></li><li><a href="#st-3">Report sections</a></li><li><a href="#st-4">Pitch diagrams</a></li><li><a href="#st-5">Preview and print</a></li></ol>
+      <div class="b-side"><button id="b-export" type="button">Export draft</button>
+        <label class="b-file">Import draft<input type="file" id="b-import" accept=".json,application/json"></label>
+        <button id="b-reset" type="button">Start again</button>
+        <p class="b-note" id="saved">Drafts stay in this browser.</p></div>
+    </aside>
+    <div class="b-main">
+      <section class="b-step" id="st-1"><h2><span>1</span>Match</h2><div id="s-match">Loading…</div></section>
+      <section class="b-step" id="st-2"><h2><span>2</span>Game plan</h2><div id="s-plan"></div></section>
+      <section class="b-step" id="st-3"><h2><span>3</span>Report sections</h2><p class="b-note">From the frozen report. Untick what the staff does not need.</p><div id="s-secs"></div></section>
+      <section class="b-step" id="st-4"><h2><span>4</span>Pitch diagrams</h2><p class="b-note">From the club page. Tick a diagram to add it at the end of the report, with an optional comment.</p><div id="s-maps"></div></section>
+      <section class="b-step" id="st-5"><h2><span>5</span>Preview and print</h2>
+        <div class="b-actions"><button class="b-primary" id="b-build" type="button">Build preview</button><button id="b-print" type="button" disabled>Print / save as PDF</button><span class="b-note" id="pv-status"></span></div>
+        <p class="b-note">In the print dialog choose "Save as PDF" as the destination. Background graphics on gives the coloured maps.</p>
+        <iframe id="pv" title="Report preview" style="height:0"></iframe></section>
+    </div>
+  </div>
+</div>
+
+<footer id="site-footer"></footer>
+
+<script src="../assets/js/site.js?v=20261211a"></script>
+<script src="maps.js?v=20261211a"></script>
+<script src="builder.js?v=20261211a"></script>
+</body>
+</html>

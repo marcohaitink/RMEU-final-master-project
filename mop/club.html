@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fbf7ec">
+<link rel="icon" href="../assets/img/squadra.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Inter+Tight:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/site.css?v=20261214d">
+<link rel="stylesheet" href="club.css?v=20261214d">
+<title>Club · Team Analysis · Squadra</title>
+</head>
+<body>
+<header id="site-header"></header>
+
+<section class="banner club-banner">
+  <div class="stripes"></div><div class="shade"></div>
+  <div class="wrap">
+    <div class="crumbs"><a href="../index.html">Home</a> / <a href="../team-analysis.html">Team Analysis</a> / <a href="../team-analysis.html#explore" id="crumb-league">League</a></div>
+    <div class="club-head"><img id="club-logo" alt=""><h1 class="display" id="club-name">Loading…</h1></div>
+    <div class="sub" id="club-sub"></div>
+    <div class="pickers"><select id="lsel" aria-label="League"></select><select id="sel" aria-label="Club"></select></div>
+    <nav class="mop-menu" id="mop-menu" aria-label="Team Analysis"></nav>
+  </div>
+</section>
+
+<div id="mopc">
+  <div class="cwrap">
+    <aside id="side"><div class="mc-club" id="club"></div><div class="mc-club coach" id="coach"></div><div class="mc-club coach" id="rep"></div></aside>
+    <div>
+      <nav class="mc-tabs"><a data-t="ov" class="on">Overview</a><a data-t="ro">Starting XI</a><a data-t="mt">Matches</a><a data-t="me">Metrics</a><a data-t="tb">Table</a></nav>
+      <div id="ov"></div><div id="ro" hidden></div><div id="mt" hidden></div><div id="me" hidden></div><div id="tb" hidden></div>
+    </div>
+  </div>
+</div>
+
+<footer id="site-footer"></footer>
+
+<script src="../assets/js/site.js?v=20261214d"></script>
+<script>initShell('mop', '../');</script>
+<script src="style.js?v=20261214d"></script>
+<script src="maps.js?v=20261214d"></script>
+<script src="rating_breakdown.js?v=20261214d"></script>
+<script src="club.js?v=20261214d"></script>
+</body>
+</html>
