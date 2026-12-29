@@ -86,6 +86,18 @@ def test_download_finds_seasons_on_disk():
                    ('UEFA Champions League', '2026/2027', 'cup1')]
 
 
+def test_serie_c_is_downloaded_but_not_a_ranked_league():
+    import tempfile
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    import download_events as de
+    with tempfile.TemporaryDirectory() as d:
+        for f in ['Serie-C_2026-2027_c1', 'Coppa-Italia-Serie-C_2026-2027_x', 'Serie-A_2026-2027_a1']:
+            (Path(d) / f).mkdir()
+        assert sorted((e['league'], e['id']) for e in de.entries_on_disk(d)) == [('Serie A', 'a1'), ('Serie C', 'c1')]
+    # collected for the youth section, outside the leagues that get reports, percentiles and ratings
+    assert 'serie-c' not in [x.key for x in leagues.LEAGUES] and set(leagues.B_TEAMS) == {x.key for x in leagues.YOUTH}
+
+
 def test_new_season_is_not_skipped_silently():
     import datetime
     import download_events as de

@@ -28,9 +28,10 @@ from fmptool import leagues  # noqa: E402
 
 
 def entries_on_disk(data_dir):
-    """[{league, season, id}] of every season folder (<competition>_<2026-2027>_<id>) of our leagues and cups."""
+    """[{league, season, id}] of every season folder (<competition>_<2026-2027>_<id>) of our leagues, cups
+    and youth-team leagues."""
     out = []
-    for lg in leagues.LEAGUES + leagues.EUROPE:
+    for lg in leagues.LEAGUES + leagues.EUROPE + leagues.YOUTH:
         for d in sorted(Path(data_dir).glob(f'{lg.folder}_*')):
             season, _, sid = d.name[len(lg.folder) + 1:].partition('_')
             if d.is_dir() and season[4:5] == '-' and sid:

@@ -40,7 +40,7 @@ def current_season():
 def event_folders(season):
     """Event-data folders of the current season (every league and cup), relative to the root."""
     out = []
-    for lg in leagues.LEAGUES + leagues.EUROPE:
+    for lg in leagues.LEAGUES + leagues.EUROPE + leagues.YOUTH:
         try:
             out.append(Path(leagues.season_dir(lg.key, season)).relative_to(ROOT).as_posix() + '/')
         except (FileNotFoundError, ValueError):

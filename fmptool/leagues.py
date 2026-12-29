@@ -42,7 +42,13 @@ EUROPE = [
     League('uel', 'UEFA Europa League', 'UEFA-Europa-League', 'Europe', ''),
     League('uecl', 'UEFA Conference League', 'UEFA-Conference-League', 'Europe', ''),
 ]
-_ALL = LEAGUES + EUROPE
+# Leagues of B / U23 teams, collected in full (every club, so a player can be compared with the league and with players
+# of his age). They feed the youth section to come, not Team Analysis, the ratings or the club list of LEAGUES.
+YOUTH = [
+    League('serie-c', 'Serie C', 'Serie-C', 'Italy', ''),
+]
+B_TEAMS = {'serie-c': ('9nlk57kpm8hrwvzwaroxmetck', 'Inter U23')}    # Opta team id ('Internazionale II'), name
+_ALL = LEAGUES + EUROPE + YOUTH
 _BY = {x.key: x for x in _ALL} | {x.folder.lower(): x for x in _ALL} | {x.name.lower(): x for x in _ALL}
 
 
